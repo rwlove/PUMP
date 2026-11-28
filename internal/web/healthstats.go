@@ -110,10 +110,14 @@ func aggregateHealth(recs []models.HealthRecord) models.HealthStats {
 	}
 	// Fold the deduped sessions into per-night rollups, keyed by wake date, so
 	// genuine multi-session nights (e.g. a nap plus the main sleep) still sum
-	// while snapshot duplicates do not. Bed time is the night's earliest start,
-	// wake time its latest end.
-	sleepStartByDay := map[string]time.Time{}
-	sleepEndByDay := map[string]time.Time{}
+	// while snapshot duplicates do not.
+	//
+	// Minutes is time ASLEEP: a session's span runs bed→wake and includes the
+	// awake stages inside it, so those are subtracted (a session without stage
+	// data counts in full). Bed and wake times come from the night's main
+	// (longest) session: taking the latest end of any session reported an
+	// afternoon nap's end as the morning's wake time.
+	mainByDay := map[string]sleepSnapshot{}
 	for _, s := range sleepSessions {
 		d := s.end.Local().Format("2006-01-02")
 		n := sleepByDay[d]
@@ -121,21 +125,25 @@ func aggregateHealth(recs []models.HealthRecord) models.HealthStats {
 			n = &models.SleepNight{Date: d}
 			sleepByDay[d] = n
 		}
-		n.Minutes += s.dur / 60.0
-		addSleepStages(s.extra, n)
-		if t, ok := sleepStartByDay[d]; !ok || s.start.Before(t) {
-			sleepStartByDay[d] = s.start
+		var stages models.SleepNight
+		addSleepStages(s.extra, &stages)
+		asleep := s.dur/60.0 - stages.Awake
+		if asleep < 0 {
+			asleep = 0
 		}
-		if t, ok := sleepEndByDay[d]; !ok || s.end.After(t) {
-			sleepEndByDay[d] = s.end
+		n.Minutes += asleep
+		n.Deep += stages.Deep
+		n.Light += stages.Light
+		n.REM += stages.REM
+		n.Awake += stages.Awake
+		if m, ok := mainByDay[d]; !ok || s.dur > m.dur {
+			mainByDay[d] = s
 		}
 	}
 	for d, n := range sleepByDay {
-		if s, ok := sleepStartByDay[d]; ok {
-			n.Bedtime = s.Local().Format("3:04 PM")
-		}
-		if e, ok := sleepEndByDay[d]; ok {
-			n.WakeTime = e.Local().Format("3:04 PM")
+		if m, ok := mainByDay[d]; ok {
+			n.Bedtime = m.start.Local().Format("3:04 PM")
+			n.WakeTime = m.end.Local().Format("3:04 PM")
 		}
 		out.Sleep = append(out.Sleep, *n)
 	}

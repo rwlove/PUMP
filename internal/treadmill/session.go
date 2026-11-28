@@ -24,9 +24,12 @@ func (s Session) Duration() time.Duration { return s.End.Sub(s.Start) }
 //
 // A session opens when watts first reaches Threshold and closes once watts has
 // stayed below Threshold continuously for OffDebounce (a brief dip does not
-// split a workout). The closed session's End is the last at/above-threshold
-// sample, so the trailing idle/debounce time is not counted. Sessions shorter
-// than MinSession are discarded (console standby, brief tests).
+// split a workout). The closed session's End is the first below-threshold
+// sample, which is when the belt actually stopped: the plug reports on change,
+// so at a steady pace it can go minutes without a reading, and ending at the
+// last at/above sample cut those minutes off (a 20-minute run logged as 17).
+// The trailing debounce time is still not counted. Sessions shorter than
+// MinSession are discarded (console standby, brief tests).
 //
 // Detector is not safe for concurrent use; the consumer serializes access.
 type Detector struct {
@@ -36,8 +39,7 @@ type Detector struct {
 
 	inUse      bool
 	start      time.Time // session start (first at/above sample)
-	lastAbove  time.Time // most recent at/above sample in the open session
-	belowSince time.Time // first sub-threshold sample since lastAbove (zero while above)
+	belowSince time.Time // first sub-threshold sample of the current dip (zero while above)
 }
 
 // Sample processes one wattage reading at time t. It returns a non-nil Session
@@ -49,7 +51,6 @@ func (d *Detector) Sample(t time.Time, watts float64) *Session {
 			d.inUse = true
 			d.start = t
 		}
-		d.lastAbove = t
 		d.belowSince = time.Time{}
 		return nil
 	}
@@ -80,7 +81,7 @@ func (d *Detector) maybeClose(now time.Time) *Session {
 	if now.Sub(d.belowSince) < d.OffDebounce {
 		return nil
 	}
-	sess := Session{Start: d.start, End: d.lastAbove}
+	sess := Session{Start: d.start, End: d.belowSince}
 	d.inUse = false
 	d.belowSince = time.Time{}
 	if sess.Duration() < d.MinSession {
