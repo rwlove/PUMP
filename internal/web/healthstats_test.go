@@ -203,3 +203,57 @@ func TestAggregateHealthCumulativeSnapshots(t *testing.T) {
 		t.Errorf("active calories: want daily max 263 (not summed), got %+v", out.ActiveCalories)
 	}
 }
+
+// TestAggregateHealthSleepExcludesAwake: a night's Minutes is time asleep.
+// The session span (bed→wake) includes awake stages, which must not count:
+// Rob's Oct 31 night showed 11h51m "total sleep" with 1h18m of it awake.
+func TestAggregateHealthSleepExcludesAwake(t *testing.T) {
+	day := time.Date(2026, 6, 9, 7, 0, 0, 0, time.Local)
+	extra := `{"stages":[
+		{"stage":"5","duration_seconds":3600},
+		{"stage":"4","duration_seconds":14400},
+		{"stage":"6","duration_seconds":5400},
+		{"stage":"1","duration_seconds":1800}
+	]}`
+	// Span 7h (25200 s) = 6h30m asleep + 30m awake.
+	out := aggregateHealth([]models.HealthRecord{rec("sleep", day, 25200, extra)})
+	if len(out.Sleep) != 1 {
+		t.Fatalf("want 1 night, got %d", len(out.Sleep))
+	}
+	n := out.Sleep[0]
+	if n.Minutes != 390 {
+		t.Errorf("Minutes: want 390 (7h span minus 30m awake), got %v", n.Minutes)
+	}
+	if n.Awake != 30 {
+		t.Errorf("Awake: want 30, got %v", n.Awake)
+	}
+}
+
+// TestAggregateHealthSleepNapDoesNotMoveWake: a nap folded into the same day
+// still adds to Minutes, but bed/wake times come from the main sleep, not the
+// nap's afternoon end (which showed as "Wake 3:03 PM").
+func TestAggregateHealthSleepNapDoesNotMoveWake(t *testing.T) {
+	mk := func(start, end time.Time) models.HealthRecord {
+		d := decimal.NewFromFloat(end.Sub(start).Seconds())
+		e := end
+		return models.HealthRecord{MetricType: "sleep", StartTime: start, EndTime: &e, Value: &d}
+	}
+	bed := time.Date(2026, 6, 8, 22, 0, 0, 0, time.Local)
+	wake := time.Date(2026, 6, 9, 6, 0, 0, 0, time.Local)
+	napStart := time.Date(2026, 6, 9, 14, 0, 0, 0, time.Local)
+	napEnd := time.Date(2026, 6, 9, 15, 0, 0, 0, time.Local)
+	out := aggregateHealth([]models.HealthRecord{mk(bed, wake), mk(napStart, napEnd)})
+	if len(out.Sleep) != 1 {
+		t.Fatalf("want 1 day, got %d", len(out.Sleep))
+	}
+	n := out.Sleep[0]
+	if n.Minutes != 540 {
+		t.Errorf("Minutes: want 540 (8h night + 1h nap), got %v", n.Minutes)
+	}
+	if want := bed.Format("3:04 PM"); n.Bedtime != want {
+		t.Errorf("Bedtime: want %q, got %q", want, n.Bedtime)
+	}
+	if want := wake.Format("3:04 PM"); n.WakeTime != want {
+		t.Errorf("WakeTime: want %q (main sleep), got %q (nap end?)", want, n.WakeTime)
+	}
+}

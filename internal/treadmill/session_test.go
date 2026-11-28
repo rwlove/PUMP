@@ -36,7 +36,7 @@ func TestDetector(t *testing.T) {
 				{offset: 700, tick: true}, // 95s later → debounce elapsed, close
 			},
 			wantStart: 10,
-			wantEnd:   600,
+			wantEnd:   605, // the belt stopped at the drop, not at the last high reading
 		},
 		{
 			name: "brief dip does not split the session",
@@ -45,12 +45,12 @@ func TestDetector(t *testing.T) {
 				{offset: 0, watts: 200},   // start
 				{offset: 100, watts: 10},  // dip below (belowSince=100)
 				{offset: 120, watts: 220}, // back above within debounce → resets
-				{offset: 400, watts: 220}, // still running (lastAbove=400)
+				{offset: 400, watts: 220}, // still running
 				{offset: 405, watts: 0},   // stop (belowSince=405)
 				{offset: 500, tick: true}, // close
 			},
 			wantStart: 0,
-			wantEnd:   400,
+			wantEnd:   405,
 		},
 		{
 			name: "sub-minimum session is discarded",
@@ -72,7 +72,24 @@ func TestDetector(t *testing.T) {
 				{offset: 400, watts: 0},   // 95s sub-threshold → closes on this sample
 			},
 			wantStart: 0,
-			wantEnd:   300,
+			wantEnd:   305,
+		},
+		{
+			// 2026-11-28: a 20-minute run (05:53:48 → 06:13:49). The plug's
+			// last report above threshold was 06:10:50; at a steady pace it
+			// sent nothing more until the drop. Ending at the last high
+			// reading logged 17 minutes.
+			name: "steady pace with sparse reports counts to the drop",
+			det:  Detector{Threshold: 100, OffDebounce: 60 * time.Second, MinSession: 120 * time.Second},
+			inputs: []sample{
+				{offset: 0, watts: 340},    // 05:53:48 start
+				{offset: 1022, watts: 427}, // 06:10:50 last report while running
+				{offset: 1201, watts: 17},  // 06:13:49 belt stops
+				{offset: 1202, watts: 7},
+				{offset: 1300, tick: true},
+			},
+			wantStart: 0,
+			wantEnd:   1201, // 20m01s, not 17m02s
 		},
 		{
 			name: "never above threshold yields nothing",
