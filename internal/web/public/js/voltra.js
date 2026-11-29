@@ -276,10 +276,16 @@ function voltraArm(entry) {
         // scaffold) and arm the freshly-created row. A commit already in flight
         // leaves the id unset this tick — fall back to the old "saving…" nudge,
         // and the next tap arms it.
+        var numsAtArm = typeof rowNums === 'function' ? rowNums(entry) : '';
         voltraEnsurePersisted(entry).then(function() {
             // The day was redrawn while it saved: the set's result is shown on
             // the current row; the trainer isn't touched from a stale one.
             if (!entry.isConnected) return;
+            // Numbers changed while it saved: not armed with them unasked.
+            if (voltraSetId(entry) && typeof rowNums === 'function' && rowNums(entry) !== numsAtArm) {
+                voltraFlash(entry, 'Changed while saving: tap again to set the trainer.');
+                return;
+            }
             if (voltraSetId(entry)) voltraArm(entry);
             else voltraFlash(entry, 'Saving…');
         });
@@ -385,11 +391,19 @@ function voltraToggleLoad(entry) {
         // Same as voltraArm: an uncommitted prefill Voltra row is persisted on
         // first LOAD (a strong statement of intent to perform the set), then this
         // runs again with the new id. In-flight commit → "saving…"; next tap works.
+        var numsAtTap = typeof rowNums === 'function' ? rowNums(entry) : '';
         voltraEnsurePersisted(entry).then(function() {
             // Redrawn while it saved (a day change and back): the save's
             // result lands on the current row, and the trainer is left alone
             // rather than loaded for a row that's no longer on screen.
             if (!entry.isConnected) return;
+            // The numbers changed while it saved (a new weight, rounded or
+            // blanked): the set is logged, but the trainer isn't loaded with
+            // a weight that wasn't tapped. Load again loads it.
+            if (voltraSetId(entry) && typeof rowNums === 'function' && rowNums(entry) !== numsAtTap) {
+                voltraFlash(entry, 'Changed while saving: tap Load to put it on the trainer.');
+                return;
+            }
             if (voltraSetId(entry)) {
                 voltraSetPending(voltraSetId(entry), true, entry);
                 // Logging moved focus on to the next set's ✓; while this set

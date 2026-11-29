@@ -82,6 +82,8 @@ function failureSummary() {
 function saveStatus(state, text, err, onRow) {
     var s = document.getElementById('saveStatus');
     if (!s) return;
+    // While Mark complete runs, saves under it are part of completing.
+    if (window._completing && state === 'saving') text = 'Completing…';
     s.className = 'save-status' + (state ? ' ' + state : '');
     s.dataset.inflight = '';
     // A failure on one row is reported on that row (with Retry) and in the
@@ -291,6 +293,8 @@ function saveFailureWhy(err) {
 // settleSaveStatus clears a "Saving…" that turned out to have nothing to send
 // back to the at-rest summary.
 function settleSaveStatus() {
+    // Mark complete's "Completing…" stands until it reloads or stops.
+    if (window._completing) return;
     var s = document.getElementById('saveStatus');
     if (s && /saving/.test(s.className)) s.className = 'save-status';
     refreshIdleStatus();
@@ -1266,7 +1270,14 @@ function removeEntryWithUndo(entry, toastText) {
     var item = { entry: entry, prev: prev, deferApi: deferApi,
                  date: (document.getElementById('formDate') || {}).value || '' };
     // Its ✓ is still saving: the reply mustn't log a set that was removed.
-    if (!entry.dataset.setId && entry.dataset.saving === 'true' && entry.dataset.pid) _removedCreates[entry.dataset.pid] = item;
+    if (!entry.dataset.setId && entry.dataset.saving === 'true' && entry.dataset.pid) {
+        _removedCreates[entry.dataset.pid] = item;
+        var rmc = readRemovedCreates();
+        rmc[entry.dataset.pid] = { day: item.date, name: (entry.querySelector('input[name="name"]') || {}).value || '',
+            weight: (entry.querySelector('input[name="weight"]') || {}).value || '', reps: (entry.querySelector('input[name="reps"]') || {}).value || '',
+            baseMax: entry.dataset.baseMax || '0' };
+        writeRemovedCreates(rmc);
+    }
     var p = _pendingDelete;
     if (p) {
         clearTimeout(p.timer);
@@ -1682,7 +1693,7 @@ function undoPendingDelete() {
     for (var i = p.items.length - 1; i >= 0; i--) {
         var it = p.items[i];
         restoreDeletedEntry(it);
-        if (it.entry.dataset.pid) delete _removedCreates[it.entry.dataset.pid];
+        if (it.entry.dataset.pid) { delete _removedCreates[it.entry.dataset.pid]; forgetRemovedCreate(it.entry.dataset.pid); }
         if (!it.deferApi && !window._autoLog) markDirty(it.entry);
     }
     afterEntriesChanged();
@@ -2231,9 +2242,10 @@ function commitUncommittedEntry(entry) {
     };
     var body = entryToSet(entry);
     var sentNums = rowNums(entry);
-    // How many logged sets on screen already have these numbers: after a
-    // reload with this save still out, one more than that means it landed.
-    entry.dataset.baseMatch = String(savedRowsMatching(body.Name, entry.querySelector('input[name="weight"]').value, entry.querySelector('input[name="reps"]').value));
+    // The newest set id the page knows of now: after a reload with this save
+    // still out, a set with its numbers and a newer id that no other ✓ is
+    // known to have made is this one landing.
+    entry.dataset.baseMax = String(maxKnownSetId());
     persistUncommittedPrefills();
     saveStatus('saving', 'Saving…');
     var req = fetch('/api/sets', {
@@ -2249,7 +2261,9 @@ function commitUncommittedEntry(entry) {
         // flush-saved on the way out) earlier in the visit was missing from
         // its day on return, or came back looking unconfirmed.
         rememberSavedSet(Object.assign({}, body, { ID: out.id }));
+        addKnownCreate(out.id);
         delete _createsInFlight[pid];
+        forgetRemovedCreate(pid);
         var rm = _removedCreates[pid];
         if (rm) {
             // Removed (×) while it was saving. Still in its Undo window: it
@@ -2269,7 +2283,7 @@ function commitUncommittedEntry(entry) {
                 ['.entry-prefill-banner', '.entry-confirm-btn'].forEach(function(q) { var x = re.querySelector(q); if (x) x.remove(); });
                 rm.deferApi = true;
             } else {
-                deleteSetById(out.id, { name: body.Name, day: day });
+                deleteSetByIdShown(out.id, body.Name, day);
             }
             settleSaveStatus();
             return;
@@ -2305,6 +2319,7 @@ function commitUncommittedEntry(entry) {
         saveStatus('saved', 'Saved');
     }).catch(function(err) {
         delete _createsInFlight[pid];
+        forgetRemovedCreate(pid);
         // Removed while saving, and it didn't save. Still in its Undo window,
         // the removed copy is marked so Undo brings it back as "not saved"
         // with Retry; past it, there's nothing left to do.
@@ -2389,14 +2404,70 @@ function rowNums(entry) {
     var v = function(n) { var i = entry.querySelector('input[name="' + n + '"]'); return i ? i.value : ''; };
     return [v('weight'), v('reps'), v('added_weight')].join('|');
 }
-// savedRowsMatching counts logged rows on screen with these numbers.
-function savedRowsMatching(name, weight, reps) {
-    var n = 0;
-    document.querySelectorAll('#todayEx .workout-entry[data-set-id]').forEach(function(r) {
-        var a = r.querySelector('input[name="name"]'), w = r.querySelector('input[name="weight"]'), x = r.querySelector('input[name="reps"]');
-        if (a && w && x && a.value === name && String(w.value) === String(weight || '') && String(x.value) === String(reps || '')) n++;
+// Ids of sets this tab's ✓s are known to have made (kept across reloads),
+// so a reload can tell a set that landed from one a sibling ✓ made.
+var KNOWN_CREATES_KEY = 'pumpKnownCreates';
+function knownCreates() {
+    try { return JSON.parse(sessionStorage.getItem(KNOWN_CREATES_KEY) || '[]') || []; } catch (e) { return []; }
+}
+function addKnownCreate(id) {
+    var a = knownCreates();
+    if (a.indexOf(Number(id)) !== -1) return;
+    a.push(Number(id));
+    try { sessionStorage.setItem(KNOWN_CREATES_KEY, JSON.stringify(a.slice(-300))); } catch (e) {}
+}
+function maxKnownSetId() {
+    var m = 0;
+    (window._allSets || []).forEach(function(x) { if (x.ID > m) m = x.ID; });
+    knownCreates().forEach(function(id) { if (id > m) m = id; });
+    return m;
+}
+// landedSetFor finds the set a ✓ that was out at a reload made: on its day,
+// with its numbers, newer than baseMax, not made by another known ✓.
+function landedSetFor(day, name, weight, reps, baseMax) {
+    var known = knownCreates(), base = parseInt(baseMax, 10) || 0;
+    var hit = (window._allSets || []).find(function(x) {
+        return x.Date === day && x.Name === name && x.ID > base && known.indexOf(x.ID) === -1 &&
+            Number(x.Weight) === Number(weight || 0) && Number(x.Reps) === (parseInt(reps, 10) || 0);
     });
-    return n;
+    return hit ? hit.ID : 0;
+}
+// Rows removed (×) while their ✓ was out are kept here across a reload, so
+// a set that landed anyway is deleted once its day's server copy is in.
+var REMOVED_CREATES_KEY = 'pumpRemovedCreates';
+function readRemovedCreates() {
+    try { return JSON.parse(sessionStorage.getItem(REMOVED_CREATES_KEY) || '{}') || {}; } catch (e) { return {}; }
+}
+function writeRemovedCreates(m) {
+    try { if (Object.keys(m).length) sessionStorage.setItem(REMOVED_CREATES_KEY, JSON.stringify(m)); else sessionStorage.removeItem(REMOVED_CREATES_KEY); } catch (e) {}
+}
+function forgetRemovedCreate(pid) {
+    var m = readRemovedCreates();
+    if (m[pid]) { delete m[pid]; writeRemovedCreates(m); }
+}
+function resolveRemovedCreates(day) {
+    var m = readRemovedCreates(), changed = false;
+    Object.keys(m).forEach(function(pid) {
+        var r = m[pid];
+        if (r.day !== day || _createsInFlight[pid]) return;
+        var hit = landedSetFor(day, r.name, r.weight, r.reps, r.baseMax);
+        if (hit) { addKnownCreate(hit); deleteSetByIdShown(hit, r.name, day); }
+        delete m[pid]; changed = true;
+    });
+    if (changed) writeRemovedCreates(m);
+}
+// deleteSetByIdShown deletes a set the page never drew (removed while it
+// was saving). If that fails on the day shown, the day is redrawn so the
+// set appears with its "not deleted" mark and Retry.
+function deleteSetByIdShown(id, name, day) {
+    var check = function() {
+        var shown = (document.getElementById('formDate') || {}).value || '';
+        if (_failedDeletes[String(id)] && shown === day && !rowBySetId(id)) {
+            persistUncommittedPrefills();
+            setFormContent(window._allSets, day);
+        }
+    };
+    return deleteSetById(id, { name: name, day: day }).then(check, check);
 }
 
 // rememberSavedSet adds or replaces a server-saved set in window._allSets.
@@ -2532,7 +2603,7 @@ function persistUncommittedPrefills() {
             // Its save was out when this was written (see the reload check
             // in restoreUncommittedPrefills).
             saving:      entry.dataset.saving === 'true' || entry.dataset.wasSaving === '1' || undefined,
-            baseMatch:   entry.dataset.baseMatch || undefined,
+            baseMax:     entry.dataset.baseMax || undefined,
             // A ✓ that failed stays "Not saved" across a reload.
             failed:      entry.classList.contains('entry-save-failed'),
             failMsg:     entry._failErr && entry._failErr.message ? entry._failErr.message : '',
@@ -2558,17 +2629,15 @@ function restoreUncommittedPrefills(date) {
     var list = readStoredPrefills(date);
     if (!list.length) return;
     var claimed = [];
-    var landed = {};
     list.forEach(function(p) {
         if (!p || !p.name) return;
         if (p.flushing && committedRowMatches(p, claimed)) return;
-        // Its save was out when the page went (a reload): if the day now has
-        // one more logged set with these numbers than it had then, that's it
-        // landing, so it isn't offered again as a suggestion.
+        // Its save was out when the page went (a reload): a set on this day
+        // with its numbers, newer than any the page knew of then and not
+        // made by another ✓, is it landing, so it isn't offered again.
         if (p.saving && !p.failed && !(p.pid && _createsInFlight[p.pid])) {
-            var k = p.name + '|' + p.weight + '|' + p.reps;
-            var extra = savedRowsMatching(p.name, p.weight, p.reps) - (parseInt(p.baseMatch, 10) || 0) - (landed[k] || 0);
-            if (extra > 0) { landed[k] = (landed[k] || 0) + 1; return; }
+            var hit = landedSetFor(date, p.name, p.weight, p.reps, p.baseMax);
+            if (hit) { addKnownCreate(hit); return; }
             var recheck = !_syncedDays[date];
         }
         var el = addExercise(p.name, p.weight, p.reps, p.color, /*fromPicker*/ false, p.note,
@@ -2576,7 +2645,7 @@ function restoreUncommittedPrefills(date) {
         if (p.touched && el) el.dataset.touched = 'true';
         // Not landed by this draw; until the day's server copy has been seen
         // (this draw may be the page's own), it's checked again then.
-        if (recheck && el) { el.dataset.wasSaving = '1'; el.dataset.baseMatch = p.baseMatch || '0'; }
+        if (recheck && el) { el.dataset.wasSaving = '1'; el.dataset.baseMax = p.baseMax || '0'; }
         recheck = false;
         if (p.pid && el) {
             el.dataset.pid = p.pid;
@@ -3377,6 +3446,7 @@ function syncDayFromServer(date, tries) {
             };
             _syncedDays[date] = true;
             if (sig(daySets) === sig(window._allSets || [])) {
+                resolveRemovedCreates(date);
                 // The server agrees with what's drawn: a suggestion kept from a
                 // save that was out at a reload has been checked against it.
                 var shown = (document.getElementById('formDate') || {}).value || '';
@@ -3388,6 +3458,7 @@ function syncDayFromServer(date, tries) {
             }
             var rest = (window._allSets || []).filter(function(x) { return x.Date !== date; });
             window._allSets = rest.concat(daySets);
+            resolveRemovedCreates(date);
             if (today !== date) return; // the athlete has moved on already
             var ae = document.activeElement;
             if (ae && ae.closest && ae.closest('#todayEx')) return; // don't redraw under someone mid-edit

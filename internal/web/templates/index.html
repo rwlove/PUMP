@@ -598,6 +598,7 @@
     var mcb = document.getElementById('markCompleteBtn');
     if (mcb) { mcb.disabled = true; mcb.textContent = 'Completing…'; }
     saveStatus('saving', 'Completing…');
+    window._completing = true;
     if (!date) {
       var dateEl = document.getElementById('formDate');
       date = (dateEl && dateEl.value) ? dateEl.value : (window.today || '');
@@ -620,6 +621,7 @@
     // stopped puts the button back and says why the day wasn't completed,
     // with Retry: never left on "Completing…".
     var stopped = function(why, err) {
+      window._completing = false;
       if (mcb) { mcb.disabled = false; mcb.textContent = 'Mark complete → ' + (mcb.getAttribute('data-next') || ''); }
       saveStatus('error', 'Plan didn\'t advance', err);
       var t = document.querySelector('#saveErrorBanner .save-error-text');
@@ -647,6 +649,16 @@
     // Never advance past an edited suggestion that wasn't logged (a blank
     // number it stopped to ask for): stop there instead.
     var guarded = function() {
+      // A save that still hasn't answered: stop rather than wait forever, or
+      // complete the day over a set whose fate isn't known.
+      var still = (typeof _createsInFlight === 'object') ? Object.keys(_createsInFlight) : [];
+      if (still.length) {
+        var whyS = still.length === 1 ? '1 set is still saving; try again once it has saved.' : still.length + ' sets are still saving; try again once they have saved.';
+        stopped(whyS);
+        var liveS = document.getElementById('reorderStatus');
+        if (liveS) { liveS.textContent = ''; requestAnimationFrame(function() { liveS.textContent = whyS; }); }
+        return;
+      }
       var touched = Array.prototype.filter.call(
         document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-touched="true"]'),
         function(e) { return !e.dataset.setId; });
@@ -677,11 +689,20 @@
     };
     // A ✓ (or Load) still saving is waited for: the day isn't completed
     // over a set whose save hasn't answered (it reloads the page).
-    var waited = (typeof _createsInFlight === 'object') ? Object.keys(_createsInFlight) : [];
-    var creates = (typeof _createsInFlight === 'object') ? waited.map(function(k) {
-      return Promise.resolve(_createsInFlight[k]).catch(function() {});
-    }) : [];
-    Promise.all([retryDeletes, flush, Promise.all(creates)]).then(guarded, guarded);
+    // Waits (up to 15 s) for every one, including a ✓ tapped meanwhile.
+    var waited = [];
+    var waitCreates = function(deadline) {
+      var pending = (typeof _createsInFlight === 'object') ? Object.keys(_createsInFlight) : [];
+      pending.forEach(function(k) { if (waited.indexOf(k) === -1) waited.push(k); });
+      var left = deadline - Date.now();
+      if (!pending.length || left <= 0) return Promise.resolve();
+      return Promise.race([
+        Promise.all(pending.map(function(k) { return Promise.resolve(_createsInFlight[k]).catch(function() {}); })),
+        new Promise(function(r) { setTimeout(r, left); }),
+      ]).then(function() { return waitCreates(deadline); });
+    };
+    Promise.all([retryDeletes, flush]).then(function() { return waitCreates(Date.now() + 15000); }, function() { return waitCreates(Date.now() + 15000); })
+      .then(guarded, guarded);
   }
   // completionForDate returns the completion binding for a day, or null.
   function completionForDate(date) {
