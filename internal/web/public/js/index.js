@@ -2244,7 +2244,9 @@ function commitUncommittedEntry(entry) {
             // Its day isn't shown: it's logged now, so it leaves that day's
             // suggestions (the next visit draws it from the log).
             writeStoredPrefills(day, readStoredPrefills(day).filter(function(p) { return p.pid !== pid; }));
-            refreshIdleStatus();
+            // Its "Saving…" ends here too (the day shown may have nothing of
+            // its own going out).
+            settleSaveStatus();
             return;
         }
         cur.dataset.setId = out.id;
@@ -2266,7 +2268,7 @@ function commitUncommittedEntry(entry) {
             var nSets = list.filter(function(p) { return p.failed; }).length;
             setLeftUnsaved({ day: day, sets: Math.max(1, nSets), changes: same ? (lu.changes || 0) : 0 });
             syncLeftUnsaved((document.getElementById('formDate') || {}).value || '');
-            refreshIdleStatus();
+            settleSaveStatus();
             return;
         }
         cur.dataset.saving = 'false';
@@ -3106,6 +3108,9 @@ function setFormContent(sets, date) {
     // Re-mark any set on this day whose delete failed (the redraw made a
     // fresh row for it), and banner the ones on other days.
     syncFailedDeletes();
+    // A "Saving…" left from the day before is re-derived for this one (it
+    // stays while writes are still out).
+    settleSaveStatus();
 }
 
 // groupSetsByExercise returns the day's sets reordered so every set of one
