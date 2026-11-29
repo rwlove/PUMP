@@ -17,7 +17,19 @@ var _patchInFlight = {};
         var m = (opts && opts.method || 'GET').toUpperCase();
         if (m === 'GET' || m === 'HEAD') return f0.apply(this, arguments);
         _writeSeq++; _writesInFlight++;
-        var done = function() { _writesInFlight = Math.max(0, _writesInFlight - 1); };
+        var done = function() {
+            _writesInFlight = Math.max(0, _writesInFlight - 1);
+            // A "Saving…" put up only because writes were out is re-checked
+            // once they're all answered (each reply's own status lands first).
+            if (!_writesInFlight) setTimeout(function() {
+                var st = document.getElementById('saveStatus');
+                if (!_writesInFlight && st && st.dataset.inflight === '1' && typeof refreshIdleStatus === 'function') {
+                    st.dataset.inflight = '';
+                    if (/saving/.test(st.className)) st.className = 'save-status';
+                    refreshIdleStatus();
+                }
+            }, 0);
+        };
         var p = f0.apply(this, arguments);
         p.then(done, done);
         return p;
@@ -71,6 +83,7 @@ function saveStatus(state, text, err, onRow) {
     var s = document.getElementById('saveStatus');
     if (!s) return;
     s.className = 'save-status' + (state ? ' ' + state : '');
+    s.dataset.inflight = '';
     // A failure on one row is reported on that row (with Retry) and in the
     // sticky bar; the section header stays quiet rather than say it a third time.
     // In per-set mode an unrelated save succeeding doesn't fix a page-level
@@ -394,6 +407,12 @@ function refreshIdleStatus() {
     if (sum.any || (banner && !banner.hidden)) {
         s.className = 'save-status error';
         s.textContent = sum.text || _pageFailLabel || 'Not saved';
+    } else if (_writesInFlight > 0 || document.querySelector('#todayEx .workout-entry[data-dirty="true"]:not(.entry-save-failed)')) {
+        // An edit or set is still on its way (e.g. sent as the day was left
+        // and redrawn): not "All saved" until it's answered.
+        s.className = 'save-status saving';
+        s.dataset.inflight = '1';
+        s.textContent = 'Saving…';
     } else if (logged) {
         s.className = 'save-status idle';
         // Another day still has something unsaved (its note says which): this
@@ -2193,6 +2212,17 @@ function commitUncommittedEntry(entry) {
     // same row twice. Leave it; the in-flight one wins.
     if (entry.dataset.saving === 'true') return Promise.resolve();
     entry.dataset.saving = 'true';
+    // A day change while this is out redraws the log: the row is stored as a
+    // suggestion and drawn again as a new element. The token (kept in the
+    // store) lets the reply land on whichever copy of the row is current, or
+    // on the stored suggestion when its day isn't shown.
+    if (!entry.dataset.pid) entry.dataset.pid = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    var pid = entry.dataset.pid, day = today;
+    _createsInFlight[pid] = true;
+    var onScreen = function() {
+        if (entry.isConnected) return entry;
+        return document.querySelector('#todayEx .workout-entry[data-pid="' + pid + '"]');
+    };
     var body = entryToSet(entry);
     saveStatus('saving', 'Saving…');
     return fetch('/api/sets', {
@@ -2203,23 +2233,51 @@ function commitUncommittedEntry(entry) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
     }).then(function(out) {
-        entry.dataset.setId = out.id;
-        entry.dataset.dirty = 'false';
         // Hold the new set in the page's copy of the log too. A day change
         // re-renders from window._allSets; without this a set confirmed (or
         // flush-saved on the way out) earlier in the visit was missing from
         // its day on return, or came back looking unconfirmed.
         rememberSavedSet(Object.assign({}, body, { ID: out.id }));
-        markEntryCommitted(entry);
-        clearEntryFailed(entry);
+        delete _createsInFlight[pid];
+        var cur = onScreen();
+        if (!cur) {
+            // Its day isn't shown: it's logged now, so it leaves that day's
+            // suggestions (the next visit draws it from the log).
+            writeStoredPrefills(day, readStoredPrefills(day).filter(function(p) { return p.pid !== pid; }));
+            refreshIdleStatus();
+            return;
+        }
+        cur.dataset.setId = out.id;
+        cur.dataset.dirty = 'false';
+        cur.dataset.saving = 'false';
+        markEntryCommitted(cur);
+        clearEntryFailed(cur);
         saveStatus('saved', 'Saved');
     }).catch(function(err) {
+        delete _createsInFlight[pid];
+        var cur = onScreen();
+        if (!cur) {
+            // Kept "Not saved" for its day (with its Retry when it's shown
+            // again), and the day shown says that one has an unsaved set.
+            var list = readStoredPrefills(day);
+            list.forEach(function(p) { if (p.pid === pid) { p.failed = true; p.touched = true; p.failMsg = err && err.message ? err.message : ''; } });
+            writeStoredPrefills(day, list);
+            var lu = getLeftUnsaved(), same = lu && lu.day === day;
+            var nSets = list.filter(function(p) { return p.failed; }).length;
+            setLeftUnsaved({ day: day, sets: Math.max(1, nSets), changes: same ? (lu.changes || 0) : 0 });
+            syncLeftUnsaved((document.getElementById('formDate') || {}).value || '');
+            refreshIdleStatus();
+            return;
+        }
+        cur.dataset.saving = 'false';
         saveStatus('error', 'Not saved', err, true);
-        markEntryFailed(entry, function() { return commitUncommittedEntry(entry); }, err);
+        markEntryFailed(cur, function() { return commitUncommittedEntry(cur); }, err);
     }).finally(function() {
         entry.dataset.saving = 'false';
     });
 }
+// Creates (✓, Load) still waiting on the server, by row token.
+var _createsInFlight = {};
 
 // rememberSavedSet adds or replaces a server-saved set in window._allSets.
 // forgetSavedSet drops a deleted set from the page's in-memory copy of the
@@ -2350,6 +2408,7 @@ function persistUncommittedPrefills() {
             touched:     entry.dataset.touched === 'true',
             target:      entry.dataset.target || '',
             flushing:    entry.dataset.flushing === 'true',
+            pid:         entry.dataset.pid || undefined,
             // A ✓ that failed stays "Not saved" across a reload.
             failed:      entry.classList.contains('entry-save-failed'),
             failMsg:     entry._failErr && entry._failErr.message ? entry._failErr.message : '',
@@ -2381,6 +2440,11 @@ function restoreUncommittedPrefills(date) {
         var el = addExercise(p.name, p.weight, p.reps, p.color, /*fromPicker*/ false, p.note,
             { addedWeight: p.addedWeight, target: p.target });
         if (p.touched && el) el.dataset.touched = 'true';
+        if (p.pid && el) {
+            el.dataset.pid = p.pid;
+            // Its save is still out: a second ✓ would log it twice.
+            if (_createsInFlight[p.pid]) el.dataset.saving = 'true';
+        }
         if (p.failed && el) {
             markEntryFailed(el, function() { return commitUncommittedEntry(el); },
                 p.failMsg ? new Error(p.failMsg) : null);

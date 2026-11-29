@@ -800,6 +800,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   line-height: 1.6;
   font-size: 0.85rem;
   color: var(--bs-secondary-color);
+  display: flow-root;
 }
 .prefill-hint[hidden] { display: none; }
 .prefill-hint-close {

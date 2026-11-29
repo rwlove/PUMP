@@ -277,6 +277,9 @@ function voltraArm(entry) {
         // leaves the id unset this tick — fall back to the old "saving…" nudge,
         // and the next tap arms it.
         voltraEnsurePersisted(entry).then(function() {
+            // The day was redrawn while it saved: the set's result is shown on
+            // the current row; the trainer isn't touched from a stale one.
+            if (!entry.isConnected) return;
             if (voltraSetId(entry)) voltraArm(entry);
             else voltraFlash(entry, 'Saving…');
         });
@@ -309,6 +312,9 @@ function voltraWholePound(entry) {
     if (!wIn || !voltraFractional(wIn.value)) return false;
     var was = wIn.value;
     wIn.value = String(Math.round(Number(was)));
+    // Remembered briefly so a Load tap that caused this rounding (its blur
+    // fires change first) stops and says so instead of loading the new number.
+    entry._roundedAt = Date.now();
     voltraFlash(entry, 'Voltra uses whole pounds: ' + was + ' → ' + wIn.value + ' lb');
     voltraPaint(entry);
     return true;
@@ -355,6 +361,14 @@ function voltraToggleLoad(entry) {
     }
     var staleNote = entry.querySelector('.voltra-note');
     if (staleNote) staleNote.remove();
+    // This tap's own blur just rounded a typed fraction: show the whole-pound
+    // number and let the next tap load it, rather than loading a weight Rob
+    // didn't type without asking.
+    if (entry._roundedAt && Date.now() - entry._roundedAt < 1000) {
+        entry._roundedAt = 0;
+        voltraFlash(entry, 'Voltra uses whole pounds: rounded to ' + voltraWeight(entry) + ' lb. Tap Load again to load it.');
+        return;
+    }
     // Never send a fractional weight: the motor would quietly round it and
     // the set would be logged at a load that was never lifted.
     if (voltraFractional(voltraWeight(entry))) {
@@ -372,6 +386,10 @@ function voltraToggleLoad(entry) {
         // first LOAD (a strong statement of intent to perform the set), then this
         // runs again with the new id. In-flight commit → "saving…"; next tap works.
         voltraEnsurePersisted(entry).then(function() {
+            // Redrawn while it saved (a day change and back): the save's
+            // result lands on the current row, and the trainer is left alone
+            // rather than loaded for a row that's no longer on screen.
+            if (!entry.isConnected) return;
             if (voltraSetId(entry)) {
                 voltraSetPending(voltraSetId(entry), true, entry);
                 // Logging moved focus on to the next set's ✓; while this set

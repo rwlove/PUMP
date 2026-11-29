@@ -141,6 +141,9 @@ input[type="date"] {
   padding: 0.65rem 1rem;
   border-bottom: var(--panel-border);
   gap: 0.75rem;
+  /* At 320px with large text the title and its badge/actions wrap rather
+     than clip. */
+  flex-wrap: wrap;
 }
 
 .panel-header .panel-title,
