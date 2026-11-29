@@ -11,9 +11,9 @@
 |---|
 | ![Exercise Library](assets/screenshot-library.png) |
 
-| Overall Health | Workout | Stats: Exercise Distribution |
+| Overall Health | Workout | Stats: Distribution |
 |---|---|---|
-| ![Overall Health](assets/screenshot-health.png) | ![Workout](assets/screenshot-workout.png) | ![Stats Exercise Distribution](assets/screenshot-stats-overview.png) |
+| ![Overall Health](assets/screenshot-health.png) | ![Workout](assets/screenshot-workout.png) | ![Stats Distribution](assets/screenshot-stats-overview.png) |
 
 | Stats: Weight Moved | Stats: Body Weight | Config |
 |---|---|---|
@@ -23,17 +23,19 @@
 |---|---|---|
 | ![Stats Steps](assets/screenshot-stats-steps.png) | ![Stats Heart Rate](assets/screenshot-stats-hr.png) | ![Stats Sleep](assets/screenshot-stats-sleep.png) |
 
-| Stats: Cardio | Stats: Muscle Balance | Stats: Personal Records |
+| Stats: Cardio | Stats: Balance | Stats: Records |
 |---|---|---|
-| ![Stats Cardio](assets/screenshot-stats-cardio.png) | ![Stats Muscle Balance](assets/screenshot-stats-balance.png) | ![Stats Personal Records](assets/screenshot-stats-prs.png) |
+| ![Stats Cardio](assets/screenshot-stats-cardio.png) | ![Stats Balance](assets/screenshot-stats-balance.png) | ![Stats Records](assets/screenshot-stats-prs.png) |
 
-| Stats: Progressive Overload | Stats: Consistency | Stats: Recovery |
+| Stats: Overload | Stats: Consistency | Stats: Recovery |
 |---|---|---|
-| ![Stats Progressive Overload](assets/screenshot-stats-overload.png) | ![Stats Consistency](assets/screenshot-stats-consistency.png) | ![Stats Recovery](assets/screenshot-stats-recovery.png) |
+| ![Stats Overload](assets/screenshot-stats-overload.png) | ![Stats Consistency](assets/screenshot-stats-consistency.png) | ![Stats Recovery](assets/screenshot-stats-recovery.png) |
 
 | Stats: Grip & Hang — grip strength (left/right) and dead-hang time |
 |---|
 | ![Stats Grip & Hang](assets/screenshot-stats-grip.png) |
+
+The Stats page groups its thirteen tabs into four sections: **Training** (Distribution, Weight Moved, Overload, Balance), **Progress** (Records, Consistency, Recovery), **Body** (Body Weight, Grip & Hang) and **Wearable** (Steps, Heart Rate, Sleep, Cardio). On phones a single grouped picker replaces the section buttons.
 
 - [Architecture](#architecture)
 - [Configuration](#configuration)
@@ -82,10 +84,10 @@ until a UI lands):
   logged weight and rep count are the as-performed values for a *single*
   side — there is no left/right split in the data model, just one weight and
   one rep count per set, exactly like any other exercise. Because both sides
-  did that work, every stat that aggregates load — the Muscle Balance tab's
+  did that work, every stat that aggregates load — the Balance tab's
   "volume" metric and the Weight Moved chart — doubles a unilateral
-  exercise's per-set volume. The Epley e1RM-based Personal Records and
-  Progressive Overload tabs are unaffected, since a 1RM estimate reflects one
+  exercise's per-set volume. The Epley e1RM-based Records and
+  Overload tabs are unaffected, since a 1RM estimate reflects one
   side's peak force, not combined load.
 
   Exercises are **bilateral** (both sides together) by default
@@ -109,7 +111,7 @@ until a UI lands):
 a rope vs. a narrow handle) use no special schema at all — the existing
 convention is simply a separate catalog row per variant, named descriptively
 (e.g. "Cable Row (Wide Grip)"). This keeps each variant's own load history,
-Personal Records, and Progressive Overload trend independent, the same way
+personal records, and progressive-overload trend independent, the same way
 the catalog already separates e.g. flat and incline bench press.
 
 Catalog renames, merges and deletions made directly on the live database
@@ -122,13 +124,13 @@ The **Health** page (`/health/`) is a one-page, whole-body view that pulls from 
 
 Wearable data is ingested generically from **Android Health Connect** via the [HC Webhook](https://github.com/mcnaveen/health-connect-webhook) bridge app, which POSTs a Health Connect envelope to **`POST /api/health`** (gated by `HEALTH_INGEST_KEY`). Each datum is stored in the `health_record` table, deduped on `(metric_type, start_time, end_time)`. The known types (steps, active calories, heart rate, resting heart rate, sleep, exercise) are charted on dedicated Stats tabs — **Steps**, **Heart Rate**, **Sleep**, **Cardio** — and every other Health Connect type is preserved generically, so no schema change is needed to ingest new metrics.
 
-Notes on source coverage: sleep stages arrive as Health Connect numeric stage codes and are decoded into Deep/Light/REM/Awake minutes. A night's total sleep is time asleep: awake stages are never counted in it, and bed and wake times come from the night's main sleep (a nap adds its sleep to the day without moving the wake time). When a source exports raw `heart_rate` but no `resting_heart_rate`, the day's minimum heart rate is used as a resting-HR estimate. The **Cardio** tab charts daily **active calories** (`active_calories`); per-session cardio also appears there once the bridge exports `ExerciseSession` records.
+Notes on source coverage: sleep stages arrive as Health Connect numeric stage codes and are decoded into Deep/Light/REM/Awake minutes. A night's total sleep is time asleep: awake stages are never counted in it, and bed and wake times come from the night's main sleep (a nap adds its sleep to the day without moving the wake time). When a source exports raw `heart_rate` but no `resting_heart_rate`, the day's minimum heart rate is used as a resting-HR estimate, but only on days with at least 24 readings (a single daytime reading isn't a resting rate). The **Cardio** tab charts daily **active calories** (`active_calories`); per-session cardio also appears there once the bridge exports `ExerciseSession` records.
 
 Cardio sessions can also be captured **directly from the gym treadmill** with no wearable involved. The treadmill's Z-Wave metering smart plug publishes its wattage to MQTT (via `zwave-js-ui`); when `TREADMILL_MQTT_ENABLED` is set, PUMP subscribes to that feed, detects a workout with a wattage threshold + off-debounce state machine (a session runs from the first reading at or above the threshold to the reading where power drops below it), and writes each session as an `exercise` record (duration only — a plug can't measure distance). These land on the **Cardio** tab alongside wearable sessions and dedupe on `(metric_type, start_time, end_time)` like every other health record. See the `TREADMILL_MQTT_*` settings below.
 
 ### Training plans (prescription layer)
 
-A coach — a person or an external agent — can author a training block (a **program** of prescribed sessions and items) through a REST API. Because the athlete trains autoregulated — by feel, no schedule — the sessions form a repeating **queue** in rotation order rather than being calendar-dated: the workout page presents the **next session in the queue** as a plan header, and an **"Arnold's Routine"** button (beside the always-available "Start routine" picker) loads that session's exercises, sets, and reps into the log like a saved routine, which the athlete adjusts and saves as usual. A split **day picker** jumps to a different session, and a **"Mark complete"** control advances the queue to the next session. The athlete's post-session feedback (session RPE + a next-day 0–3 soreness rating) is captured from the page's **Feedback** button. Plan authoring writes are gated by `PLAN_INGEST_KEY`; reads are open. PUMP presents plans — it does not do the programming, and there is no in-app plan editor. Full endpoint contract and a worked authoring example: [`docs/prescription-api.md`](docs/prescription-api.md).
+A coach — a person or an external agent — can author a training block (a **program** of prescribed sessions and items) through a REST API. Because the athlete trains autoregulated — by feel, no schedule — the sessions form a repeating **queue** in rotation order rather than being calendar-dated: the workout page presents the **next session in the queue** as a plan header, and a **"Start plan"** button (labelled with the session, e.g. "Start Legs", beside the always-available "Routines" picker) loads that session's exercises, sets, and reps into the log like a saved routine, which the athlete adjusts and saves as usual. A split **day picker** jumps to a different session, and a **"Mark complete"** control advances the queue to the next session. The athlete's post-session feedback (session RPE + a next-day 0–3 soreness rating) is captured from the page's **Rate session** button. Plan authoring writes are gated by `PLAN_INGEST_KEY`; reads are open. PUMP presents plans — it does not do the programming, and there is no in-app plan editor. Full endpoint contract and a worked authoring example: [`docs/prescription-api.md`](docs/prescription-api.md).
 
 ## Configuration
 
@@ -146,6 +148,7 @@ All configuration is via environment variables. No config file is required.
 | `WEIGHT_MIN_LBS` | Lower bound (lbs) for body weights from `POST /api/weight` and the manual Log Weight forms. A reading below this is rejected `422` and logged (`warn`) instead of stored — a backstop below the scale firmware's own band, so a bad reading from any source can't corrupt the log. A rejected manual entry gets a page saying why nothing was saved. Repeated identical readings for a day (the scale re-sends each weigh-in several times) are stored once. | `50` |
 | `WEIGHT_MAX_LBS` | Upper bound (lbs) for the same weight paths. A reading above this is rejected `422` and logged. | `500` |
 | `HEALTH_INGEST_KEY` | When set, `POST /api/health` requires header `X-Api-Key` matching this value. Enables off-cluster wearable-metrics ingest from Android Health Connect (via the HC Webhook bridge app) over a path-scoped internal Route. The endpoint accepts a Health Connect envelope (per-type arrays: steps, active_calories, heart_rate, sleep, exercise, …) and stores each datum in `health_record`, deduped on `(metric_type, start_time, end_time)`. Unset preserves the no-inbound-auth posture. | `""` |
+| `PLAN_INGEST_KEY` | When set, the coach plan-authoring API (and `POST /api/session-feedback`) requires header `X-Api-Key` matching this value. Plan reads stay open. | `""` |
 | `LOG_LEVEL` | Log verbosity: `debug`, `info`, `warn`, `error` | `info` |
 | `COLOR` | UI color mode: `light` or `dark` | `dark` |
 | `PAGESTEP` | Rows per page on the body weight log | `10` |
@@ -193,6 +196,12 @@ Reads its configuration from a yaml file (mounted as a Kubernetes ConfigMap, def
 | `PUMP_CV_CONFIG` | Path to the yaml config | `configs/default.yaml` |
 | `PUMP_CV_PROTOTYPE_DIR` | Where DTW exercise prototypes are stored | `prototypes` |
 | `PUMP_CV_SNAPSHOT_DIR` | Where annotated debug snapshots are written per detected set | `snapshots` |
+| `PUMP_CV_CLIPS_DIR` | Where per-set clip mp4s are written (share it with PUMP's `PUMP_CLIPS_DIR`) | `clips` |
+| `PUMP_CV_RETENTION_DAYS` | Age cutoff for the snapshot/clip sweep | `30` |
+| `PUMP_CV_RETENTION_MAX_BYTES` | Per-directory byte ceiling, oldest deleted first after the age sweep; `0` disables | `5368709120` (5 GiB) |
+| `PUMP_CV_CACHE_DIR` | Root for calibration artifacts | `/cache` |
+| `PUMP_CV_EXERCISE` | Exercise that drives the rep counter before any prototypes are loaded | `Squat` |
+| `PUMP_CV_ALLOW_MODEL_DOWNLOAD` | Let the pose model download its weights when they are missing locally; otherwise startup fails | unset |
 | `PUMP_CV_HEALTHD_PORT` | Listen port for `/healthz`, `/readyz`, `/metrics`, and `POST /api/v1/reference` | `8080` |
 | `CV_CONFIDENCE_THRESHOLD` | Override the cutoff for marking a CV-detected set pending | yaml value |
 | `VOLTRA_ENABLED` | When true, `pump-voltra` owns sets for Voltra-flagged exercises and `pump-cv` writes none of them | `false` |
@@ -204,7 +213,7 @@ A separate Python service under [`voltra/`](voltra/) that reads set number, rep 
 
 Which exercises use the trainer is a per-exercise checkbox ("Uses Voltra trainer") on the exercise configuration page. Set names are inherited from the day's most recent set for a flagged exercise.
 
-It also drives the motor. Clicking a Voltra set on the workout page **arms** it, so telemetry is attributed to that set; a separate **LOAD** press writes that set's weight to the trainer and engages it. Arming never engages anything by itself, and a set is only recorded once the sidecar confirms by read-back that the motor is holding the requested weight — an armed-but-unloaded set is drawn as deliberately unfinished rather than looking ready.
+It also drives the motor. Each Voltra set on the workout page has a **LOAD** button beside its ✓. LOAD **arms** the set (so telemetry is attributed to it), writes its weight to the trainer and engages it; on a suggested set it also logs the set. A set logged this way is kept only once the sidecar confirms by read-back that the motor is holding the requested weight. If the load fails, or LOAD is pressed again to cancel before the trainer confirms, that set goes back to being a suggestion. Only one set can be loading at a time. Clicking an already-logged Voltra set re-arms it without engaging anything; clicking a suggestion does nothing, so a stray tap never logs a set. Weights sent to the trainer must be whole pounds. An armed-but-unloaded set is drawn as deliberately unfinished rather than looking ready.
 
 Disabled by default — set `VOLTRA_AUTOLOG=true` on PUMP and `VOLTRA_ENABLED=true` on the sidecar. Same yaml + env-override pattern as `pump-cv`. See [`voltra/README.md`](voltra/README.md).
 
@@ -224,6 +233,7 @@ Disabled by default — set `VOLTRA_AUTOLOG=true` on PUMP and `VOLTRA_ENABLED=tr
 | `PUMP_API_BASE_URL` | PUMP base URL | `http://pump-api:8851` |
 | `PUMP_API_KEY` | Sent as `X-Api-Key`; **secret, not in yaml** | `""` |
 | `PUMP_VOLTRA_CONFIG` | Path to the yaml config | `configs/default.yaml` |
+| `LOG_LEVEL` | `debug` / `info` / `warn` / `error` | `info` |
 
 Run **one replica with `strategy: Recreate`** — the trainer accepts a single BLE central, so two replicas would fight over the connection.
 

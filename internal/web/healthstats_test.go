@@ -135,12 +135,17 @@ func TestAggregateHealthSleepSnapshotsDedupe(t *testing.T) {
 // present (no resting_heart_rate), a resting proxy is synthesized from the
 // day's minimum so the Resting HR tile/line populate.
 func TestAggregateHealthRestingHRProxy(t *testing.T) {
-	d := time.Date(2026, 6, 7, 10, 0, 0, 0, time.Local)
-	out := aggregateHealth([]models.HealthRecord{
+	d := time.Date(2026, 6, 7, 1, 0, 0, 0, time.Local)
+	recs := []models.HealthRecord{
 		rec("heart_rate", d, 85, ""),
 		rec("heart_rate", d.Add(time.Minute), 70, ""),
 		rec("heart_rate", d.Add(2*time.Minute), 100, ""),
-	})
+	}
+	// A full day of readings (the proxy needs one about every hour).
+	for i := 3; i < minRestingProxySamples; i++ {
+		recs = append(recs, rec("heart_rate", d.Add(time.Duration(i)*time.Hour/2), 80, ""))
+	}
+	out := aggregateHealth(recs)
 	if len(out.RestingHR) != 1 {
 		t.Fatalf("want 1 resting proxy day, got %d", len(out.RestingHR))
 	}
@@ -255,5 +260,19 @@ func TestAggregateHealthSleepNapDoesNotMoveWake(t *testing.T) {
 	}
 	if want := wake.Format("3:04 PM"); n.WakeTime != want {
 		t.Errorf("WakeTime: want %q (main sleep), got %q (nap end?)", want, n.WakeTime)
+	}
+}
+
+// TestAggregateHealthRestingHRProxyNeedsADay: one daytime reading is not a
+// resting heart rate, so no proxy is made from it (it still shows as that
+// day's heart-rate range).
+func TestAggregateHealthRestingHRProxyNeedsADay(t *testing.T) {
+	d := time.Date(2026, 11, 2, 12, 54, 0, 0, time.Local)
+	out := aggregateHealth([]models.HealthRecord{rec("heart_rate", d, 103, "")})
+	if len(out.RestingHR) != 0 {
+		t.Errorf("want no resting proxy from a single reading, got %+v", out.RestingHR)
+	}
+	if len(out.DailyHR) != 1 || out.DailyHR[0].Min != 103 {
+		t.Errorf("DailyHR should still record the reading: %+v", out.DailyHR)
 	}
 }

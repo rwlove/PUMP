@@ -38,11 +38,13 @@
   // publish it as --wall-navbar-h. Both the grid's height calc and the
   // calibration overlay's top offset read this var; without it they fall
   // back to a 56px guess that's ~25px short of the actual navbar.
+  // The kiosk hides the navbar in wall.css, so this normally measures 0 and
+  // the grid takes the full viewport; it still tracks the bar if a future
+  // layout shows it again.
   function measureNavbar() {
     const nav = document.querySelector('.navbar');
-    if (!nav) return;
-    const h = Math.round(nav.getBoundingClientRect().height);
-    if (h > 0) document.documentElement.style.setProperty('--wall-navbar-h', h + 'px');
+    const h = nav ? Math.round(nav.getBoundingClientRect().height) : 0;
+    document.documentElement.style.setProperty('--wall-navbar-h', Math.max(0, h) + 'px');
   }
   measureNavbar();
   window.addEventListener('resize', measureNavbar, { passive: true });
@@ -63,14 +65,22 @@
   // ─── Sets state + render ────────────────────────────────────────────
   // Keep a local Map<id, Set> so SSE updates can patch in place.
   const sets = new Map();
+  // Ids rejected on the wall but still inside their undo window: hidden from
+  // the list (and the plan's progress) while the DELETE is held back.
+  const rejecting = new Set();
 
   function renderSets() {
     const todays = Array.from(sets.values())
-      .filter(s => s.Date === todayStr())
+      .filter(s => s.Date === todayStr() && !rejecting.has(s.ID))
       .sort((a, b) => b.ID - a.ID); // newest first
+    renderPlan(todays);
+    // The list is rebuilt from scratch on every SSE event, so note what had
+    // focus inside it and put focus back afterwards (see restoreListFocus).
+    const focusMark = listFocusMark();
 
     if (todays.length === 0) {
       els.sets.innerHTML = '<div class="wall-empty">No sets yet today.</div>';
+      restoreListFocus(focusMark);
       return;
     }
 
@@ -93,6 +103,7 @@
       i = j;
     }
     els.sets.innerHTML = html;
+    restoreListFocus(focusMark);
 
     // Wire row taps → open clip modal. Pending-set confirm/reject
     // buttons stop propagation below so they don't double-trigger.
@@ -102,6 +113,16 @@
         if (ev.target.closest('.wall-set-btn')) return;
         const id = parseInt(node.dataset.setId, 10);
         const s = sets.get(id);
+        if (s) openClipModal(s);
+      });
+    });
+    // Keyboard: the row's body is the focusable "show recording" control
+    // (the ✓/✗ buttons stay separate, never nested inside it).
+    els.sets.querySelectorAll('.wall-set-body[role="button"]').forEach(body => {
+      body.addEventListener('keydown', (ev) => {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        ev.preventDefault();
+        const s = sets.get(parseInt(body.closest('.wall-set').dataset.setId, 10));
         if (s) openClipModal(s);
       });
     });
@@ -115,6 +136,119 @@
       if (rejectBtn)  rejectBtn.addEventListener('click',  () => rejectSet(id));
     });
   }
+
+  // listFocusMark / restoreListFocus keep keyboard focus stable across a
+  // re-render: the same control on the same set if it still exists, else the
+  // row now at the same position, else the list itself; never <body>.
+  function listFocusMark() {
+    const a = document.activeElement;
+    if (!a || !els.sets.contains(a)) return null;
+    const row = a.closest('.wall-set');
+    const rows = Array.from(els.sets.querySelectorAll('.wall-set'));
+    return {
+      id: row ? row.dataset.setId : null,
+      cls: a.classList.contains('confirm') ? '.wall-set-btn.confirm'
+         : a.classList.contains('reject') ? '.wall-set-btn.reject' : '.wall-set-body',
+      index: row ? rows.indexOf(row) : 0,
+    };
+  }
+  function restoreListFocus(m) {
+    if (!m) return;
+    let el = m.id ? els.sets.querySelector(`.wall-set[data-set-id="${m.id}"] ${m.cls}`) : null;
+    if (!el) {
+      const bodies = Array.from(els.sets.querySelectorAll('.wall-set-body'));
+      el = bodies[Math.min(m.index, bodies.length - 1)] || null;
+    }
+    if (!el) { els.sets.tabIndex = -1; el = els.sets; }
+    el.focus();
+  }
+
+  // ─── Next up (today's planned session) ──────────────────────────────
+  // The queue's current session, ticked off against today's logged sets by
+  // exercise name: an item is done once its confirmed sets reach the target,
+  // and the first unfinished item is marked as the one to do now. Hidden with
+  // no plan, or when today is already bound to a completed session (the
+  // workout page has frozen it, so the cursor's session belongs to a later
+  // day). Re-rendered with the set list so progress tracks live.
+  const plan = {
+    root: document.getElementById('wallPlan'),
+    title: document.getElementById('wallPlanTitle'),
+    list: document.getElementById('wallPlanList'),
+    hero: document.getElementById('wallPlanHero'),
+  };
+  const PLAN_MAX_ITEMS = 6;
+
+  // planTarget: "3 × 12–14 @ 17.5 lb". The load is left off when the plan
+  // has none (TargetWeight null, or 0 for a bodyweight movement).
+  function planTarget(it) {
+    const lo = it.TargetRepsLow || 0, hi = it.TargetRepsHigh || 0;
+    const reps = lo > 0 ? (hi > lo ? lo + '–' + hi : String(lo)) : '';
+    const sets = it.TargetSets > 0 ? String(it.TargetSets) : '';
+    let out = sets && reps ? sets + ' × ' + reps
+      : sets ? sets + (it.TargetSets === 1 ? ' set' : ' sets')
+      : reps ? reps + ' reps' : '';
+    const w = it.TargetWeight == null ? NaN : parseFloat(it.TargetWeight);
+    if (w > 0) out += (out ? ' @ ' : '') + formatWeight(w) + ' lb';
+    return out;
+  }
+
+  function renderPlan(todays) {
+    if (!plan.root) return;
+    const q = window._wallQueue;
+    const cur = q && q.Current;
+    const today = todayStr();
+    const doneToday = (window._wallCompletions || []).some(c => c.Date === today);
+    const items = (cur && cur.Items) || [];
+    if (!items.length || doneToday) { plan.root.hidden = true; document.body.classList.remove('has-plan'); return; }
+
+    const logged = {};
+    todays.forEach(s => {
+      if (!s.Pending && s.Reps > 0) logged[s.Name] = (logged[s.Name] || 0) + 1;
+    });
+    const rows = items.slice().sort((a, b) => a.Position - b.Position).map(it => {
+      const n = logged[it.ExerciseName] || 0;
+      return { it, n, done: it.TargetSets > 0 ? n >= it.TargetSets : n > 0 };
+    });
+    const remaining = rows.filter(r => !r.done);
+    plan.title.textContent = remaining.length
+      ? 'Next up' + (cur.Label ? ' · ' + cur.Label : '')
+      : 'Plan done' + (cur.Label ? ' · ' + cur.Label : '');
+
+    // Hero: the exercise to do now, readable from across the gym.
+    const now = remaining[0];
+    if (now) {
+      const setNo = now.it.TargetSets > 0 ? `Set ${Math.min(now.n + 1, now.it.TargetSets)} of ${now.it.TargetSets}` : '';
+      plan.hero.innerHTML =
+        `<div class="wall-hero" style="--group-color: ${escapeHtml(now.it.Color || '')}">` +
+          `<div class="wall-hero-name">${escapeHtml(now.it.ExerciseName)}</div>` +
+          `<div class="wall-hero-target">${escapeHtml(planTarget(now.it))}</div>` +
+          (setNo ? `<div class="wall-hero-set">${setNo}</div>` : '') +
+        `</div>`;
+    } else {
+      plan.hero.innerHTML = '<div class="wall-hero is-done"><div class="wall-hero-name">All planned sets are in.</div></div>';
+    }
+
+    // Then: the rest of the session, smaller.
+    const rest = remaining.slice(1);
+    const shown = rest.slice(0, PLAN_MAX_ITEMS);
+    let html = shown.map(r => {
+      const prog = r.it.TargetSets > 0 && r.n > 0 ? `<span class="wall-plan-prog">${r.n}/${r.it.TargetSets}</span>` : '';
+      return `<li class="wall-plan-item" style="--group-color: ${escapeHtml(r.it.Color || '')}">
+          <span class="wall-plan-name">${escapeHtml(r.it.ExerciseName)}</span>
+          ${prog}
+          <span class="wall-plan-target">${escapeHtml(planTarget(r.it))}</span>
+        </li>`;
+    }).join('');
+    const more = rest.length - shown.length;
+    if (more > 0) html += `<li class="wall-plan-more">+${more} more</li>`;
+    plan.list.innerHTML = html;
+    plan.list.hidden = !html;
+    plan.root.hidden = false;
+    document.body.classList.add('has-plan');
+  }
+  // Paint the plan straight away; the set fetch below re-renders it with
+  // today's progress.
+  renderPlan([]);
 
   // ─── Live camera previews ───────────────────────────────────────────
   // Fetches the camera list from pump-cv (via pump's /api/cv/* proxy)
@@ -138,6 +272,7 @@
     catch (_) { /* private mode etc — ignore */ }
   }
 
+  const CAM_RETRY_MS = 30 * 1000;
   async function loadCameras() {
     if (camsLoaded) return;
     try {
@@ -148,10 +283,16 @@
       camsLoaded = true;
     } catch (e) {
       console.warn('wall: camera list unavailable', e);
+      // Say what's wrong and what to do; the kiosk keeps retrying on its own
+      // so a pump-cv restart recovers without touching the screen.
+      // Plain language only: this is read mid-workout, in the gym. The
+      // setup detail (PUMP_CV_URL etc.) lives on /admin/.
       els.cams.innerHTML =
         '<div class="wall-video-placeholder">' +
-        '<div class="wall-video-msg">Cameras unavailable<br><small>pump-cv unreachable</small></div>' +
+        '<div class="wall-video-msg" role="status"><strong>Cameras offline</strong>' +
+        '<span class="wall-video-sub">The camera service isn’t connected. Sets still log by hand, and this screen keeps retrying on its own.</span></div>' +
         '</div>';
+      setTimeout(loadCameras, CAM_RETRY_MS);
     }
   }
 
@@ -251,8 +392,8 @@
     const note    = s.Note ? `<div class="wall-set-meta">${escapeHtml(s.Note)}</div>` : '';
     const actions = pending
       ? `<div class="wall-set-actions">
-           <button class="wall-set-btn confirm" title="Confirm">✓</button>
-           <button class="wall-set-btn reject"  title="Reject">✗</button>
+           <button type="button" class="wall-set-btn confirm" title="Confirm" aria-label="Confirm set">✓</button>
+           <button type="button" class="wall-set-btn reject"  title="Reject" aria-label="Reject set">✗</button>
          </div>`
       : '';
     const cls = ['wall-set'];
@@ -261,7 +402,8 @@
     return `
       <article class="${cls.join(' ')}"
                data-set-id="${s.ID}" data-pending="${pending}">
-        <div class="wall-set-body">
+        <div class="wall-set-body" role="button" tabindex="0"
+             aria-label="Show recording: ${escapeHtml(s.Name)}, ${formatWeight(s.Weight)} lb × ${s.Reps} reps">
           <div class="wall-set-name">${escapeHtml(s.Name)} ${cvBadge}</div>
           <div class="wall-set-numbers">
             ${formatWeight(s.Weight)}<span class="unit">lb</span>
@@ -282,12 +424,17 @@
   }
 
   // ─── Set-recording modal ────────────────────────────────────────────
+  // Focus moves into the modal on open and back to the row that opened it on
+  // close. The row is found again by set id, because an SSE update may have
+  // re-rendered the list (and replaced the original node) meanwhile.
+  let clipReturn = null;
   function openClipModal(s) {
+    clipReturn = { id: s.ID, el: document.activeElement };
     if (s && s.ClipPath) {
       els.clipBody.innerHTML =
         `<video class="wall-clip-video" src="/clips/${escapeHtml(s.ClipPath)}" ` +
         `autoplay loop muted playsinline controls></video>` +
-        `<div class="wall-clip-caption">${escapeHtml(s.Name)} — ` +
+        `<div class="wall-clip-caption">${escapeHtml(s.Name)} · ` +
         `${formatWeight(s.Weight)} lb × ${s.Reps} reps</div>`;
     } else {
       els.clipBody.innerHTML =
@@ -295,26 +442,39 @@
           `<div class="wall-clip-empty-icon">⊘</div>` +
           `<div class="wall-clip-empty-msg">No recording captured for this set.</div>` +
         `</div>` +
-        `<div class="wall-clip-caption">${escapeHtml(s.Name)} — ` +
+        `<div class="wall-clip-caption">${escapeHtml(s.Name)} · ` +
         `${formatWeight(s.Weight)} lb × ${s.Reps} reps</div>`;
     }
     els.clipModal.hidden = false;
+    els.clipClose.focus();
   }
   function closeClipModal() {
     els.clipModal.hidden = true;
     // Stop the video so it doesn't keep playing audio/network in the
     // background; clearing innerHTML detaches the <video>.
     els.clipBody.innerHTML = '';
+    const r = clipReturn; clipReturn = null;
+    if (!r) return;
+    const target = (r.el && r.el.isConnected) ? r.el
+      : els.sets.querySelector(`.wall-set[data-set-id="${r.id}"] .wall-set-body`);
+    if (target && target.focus) target.focus();
   }
+  // Keep Tab inside the open modal (close button + video controls).
+  els.clipModal.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Tab') return;
+    const f = Array.from(els.clipModal.querySelectorAll('button, video[controls], [tabindex]:not([tabindex="-1"])'));
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+  });
   // Click outside the box closes; click on the close button closes.
   els.clipModal.addEventListener('click', (ev) => {
     if (ev.target === els.clipModal) closeClipModal();
   });
   els.clipClose.addEventListener('click', closeClipModal);
-  // Escape key also closes (laptop convenience).
-  document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape' && !els.clipModal.hidden) closeClipModal();
-  });
+  // Escape is handled in one place (see escapeTopLayer below) so a single
+  // press only ever acts on the topmost layer.
   // ─── Tap-to-confirm / tap-to-reject ─────────────────────────────────
   async function confirmSet(id) {
     try {
@@ -329,14 +489,147 @@
     }
   }
 
-  async function rejectSet(id) {
-    try {
-      const r = await fetch(`/api/sets/${id}`, { method: 'DELETE' });
-      if (!r.ok && r.status !== 204) throw new Error('HTTP ' + r.status);
-    } catch (e) {
-      console.error('reject failed', e);
-    }
+  // ─── Reject with undo ───────────────────────────────────────────────
+  // Rejecting a detection is a delete, so it is deferred: the row leaves the
+  // list at once, an undo toast holds the DELETE for REJECT_UNDO_MS, and only
+  // when that window runs out (or Escape / page hide) is it sent. The window
+  // pauses while the toast is hovered or the user moves focus into it (the
+  // automatic hand-off of focus to Undo doesn't count). One pending reject at a
+  // time: a second reject commits the first.
+  const REJECT_UNDO_MS = 6000;
+  const toast = {
+    el: document.getElementById('wallToast'),
+    undo: document.getElementById('wallToastUndo'),
+    live: document.getElementById('wallLive'),
+  };
+  let pending = null; // { id, name, index, remaining, startedAt, timer }
+  let autoFocusing = false;
+
+  function announce(msg) {
+    if (!toast.live) return;
+    toast.live.textContent = '';
+    // A fresh text node after a tick so repeat messages are re-announced.
+    setTimeout(() => { toast.live.textContent = msg; }, 50);
   }
+  function rowBody(id) {
+    return els.sets.querySelector(`.wall-set[data-set-id="${id}"] .wall-set-body`);
+  }
+  function startRejectTimer() {
+    if (!pending || pending.timer) return;
+    pending.startedAt = Date.now();
+    pending.timer = setTimeout(() => commitReject(), pending.remaining);
+    toast.el.classList.remove('is-paused');
+  }
+  function pauseRejectTimer() {
+    if (!pending || !pending.timer) return;
+    clearTimeout(pending.timer);
+    pending.timer = null;
+    pending.remaining = Math.max(500, pending.remaining - (Date.now() - pending.startedAt));
+    toast.el.classList.add('is-paused');
+  }
+
+  function rejectSet(id) {
+    if (pending) commitReject();
+    const s = sets.get(id);
+    // Remember where the row sat so focus can land on its neighbour later.
+    const rows = Array.from(els.sets.querySelectorAll('.wall-set'));
+    const index = rows.findIndex(r => parseInt(r.dataset.setId, 10) === id);
+    pending = { id, name: s ? s.Name : 'set', index, remaining: REJECT_UNDO_MS, startedAt: 0, timer: null };
+    rejecting.add(id);
+    renderSets();
+
+    toast.el.style.setProperty('--undo-ms', REJECT_UNDO_MS + 'ms');
+    toast.el.hidden = false;
+    // Restart the countdown bar animation.
+    toast.el.classList.remove('is-running'); void toast.el.offsetWidth; toast.el.classList.add('is-running');
+    // Focus Undo without pausing: the window pauses only when the user
+    // brings focus (or the pointer) to the toast, not for this hand-off.
+    autoFocusing = true; toast.undo.focus(); autoFocusing = false;
+    announce(`${pending.name} detection rejected. Undo is available for ${REJECT_UNDO_MS / 1000} seconds.`);
+    startRejectTimer();
+  }
+
+  function closeToast() {
+    toast.el.hidden = true;
+    toast.el.classList.remove('is-running', 'is-paused');
+  }
+
+  function undoReject() {
+    if (!pending) return;
+    const p = pending; pending = null;
+    clearTimeout(p.timer);
+    closeToast();
+    rejecting.delete(p.id);
+    renderSets();
+    const btn = els.sets.querySelector(`.wall-set[data-set-id="${p.id}"] .wall-set-btn.reject`) || rowBody(p.id);
+    if (btn) btn.focus();
+    announce(`${p.name} restored.`);
+  }
+
+  // commitReject sends the held DELETE. keepalive lets it finish even when
+  // called from pagehide (reload, navigation, kiosk restart).
+  function commitReject(fromPageHide) {
+    if (!pending) return;
+    const p = pending; pending = null;
+    clearTimeout(p.timer);
+    const hadFocus = toast.el.contains(document.activeElement) || document.activeElement === document.body;
+    closeToast();
+    if (!fromPageHide && hadFocus) {
+      // Focus the row that slid into the rejected row's place, else the one
+      // above, else the list itself; never leave it on <body>.
+      const rows = Array.from(els.sets.querySelectorAll('.wall-set .wall-set-body'));
+      const next = rows[Math.min(Math.max(p.index, 0), rows.length - 1)];
+      if (next) next.focus();
+      else { els.sets.tabIndex = -1; els.sets.focus(); }
+    }
+    fetch(`/api/sets/${p.id}`, { method: 'DELETE', keepalive: true })
+      .then(r => {
+        if (!r.ok && r.status !== 204 && r.status !== 404) throw new Error('HTTP ' + r.status);
+        sets.delete(p.id);
+        rejecting.delete(p.id);
+        if (!fromPageHide) announce(`${p.name} removed.`);
+      })
+      .catch(e => {
+        console.error('reject failed', e);
+        rejecting.delete(p.id);
+        const keep = els.sets.contains(document.activeElement);
+        renderSets();
+        if (keep) { const back = rowBody(p.id); if (back) back.focus(); }
+        announce(`Could not remove ${p.name}. It is back in the list.`);
+      });
+  }
+
+  if (toast.el) {
+    toast.undo.addEventListener('click', undoReject);
+    toast.el.addEventListener('mouseenter', pauseRejectTimer);
+    let userFocused = false;
+    toast.el.addEventListener('mouseleave', () => { if (!userFocused) startRejectTimer(); });
+    toast.el.addEventListener('focusin', () => { if (!autoFocusing) { userFocused = true; pauseRejectTimer(); } });
+    toast.el.addEventListener('focusout', (ev) => {
+      if (toast.el.contains(ev.relatedTarget)) return;
+      userFocused = false;
+      if (!toast.el.matches(':hover')) startRejectTimer();
+    });
+    window.addEventListener('pagehide', () => commitReject(true));
+  }
+
+  // escapeTopLayer: one Escape press acts on the topmost layer only.
+  //   1. an open app dialog (Bootstrap modal): Bootstrap closes it; stop.
+  //   2. the clip modal: close it; stop (a pending reject keeps its window).
+  //   3. a pending reject's undo toast: commit it now.
+  // Registered once, in the capture phase, so no other document-level
+  // handler can see the same press after a layer has consumed it.
+  document.addEventListener('keydown', function escapeTopLayer(ev) {
+    if (ev.key !== 'Escape') return;
+    if (document.querySelector('.modal.show')) return;
+    if (!els.clipModal.hidden) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      closeClipModal();
+      return;
+    }
+    if (pending) { ev.preventDefault(); commitReject(); }
+  }, true);
 
   // ─── Status pip ─────────────────────────────────────────────────────
   let setsConnected = false;
@@ -353,9 +646,13 @@
   // ─── Initial fetch + SSE: /api/sets/stream ──────────────────────────
   async function loadInitialSets() {
     try {
-      const r = await fetch('/api/sets');
+      // The wall shows today only: fetch today's sets (about 2 KB), not the
+      // whole history (about 300 KB). Later days arrive over the stream.
+      const day = todayStr();
+      const r = await fetch('/api/sets?date=' + encodeURIComponent(day));
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const all = await r.json();
+      for (const [id, s] of sets) if (s.Date === day) sets.delete(id);
       (all || []).forEach(s => sets.set(s.ID, s));
       renderSets();
     } catch (e) {
@@ -523,7 +820,7 @@
       ready: 'Calibration complete',
       error: 'Compute failed',
     })[s.phase] || s.phase;
-    calib.status.textContent = `${phaseLabel}  —  ${counts}`;
+    calib.status.textContent = `${phaseLabel} · ${counts}`;
     if (s.phase === 'error' && s.error) {
       calib.error.textContent = s.error;
       calib.error.hidden = false;
@@ -586,7 +883,8 @@
   }
 
   async function calibReset() {
-    if (!window.confirm('Discard all captures and start over?')) return;
+    const yes = await pumpConfirm({ title: 'Discard all captures and start over?', body: 'Every captured pair is cleared and calibration restarts from zero.', confirmLabel: 'Start over', danger: true });
+    if (!yes) return;
     await fetch('/api/cv/api/v1/calibration/reset', { method: 'POST' });
   }
 
@@ -654,7 +952,7 @@
 
   // PWA: register the service worker for offline-resilient kiosk boot.
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/fs/public/wall-sw.js', { scope: '/wall/' })
+    navigator.serviceWorker.register('/wall/sw.js', { scope: '/wall/' })
       .catch(err => console.warn('wall: SW registration failed', err));
   }
 })();

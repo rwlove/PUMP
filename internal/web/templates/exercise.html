@@ -1,157 +1,194 @@
 {{ define "exercise.html" }}
 {{ template "page-head" . }}
+    <link rel="stylesheet" type="text/css" href="{{ asset "css/pages.css" }}">
 {{ template "page-body" . }}
-    <div class="container-lg mt-4">
-    <a href="/library/" class="btn btn-sm btn-outline-secondary rounded-3 mb-3">
-        <i class="bi bi-arrow-left"></i> Back to Library
+    <div class="container-lg py-4 page-scope">
+    <a href="/library/" class="btn btn-sm btn-outline-secondary mb-3">
+        <i class="bi bi-arrow-left" aria-hidden="true"></i> Back to Library
     </a>
-    <div class="row">
-        <div class="col-md mb-4">
-        <div class="card border-primary">
-            <div class="card-header">Exercise</div>
-        <div class="card-body table-responsive">
-        {{/* The delete button lives inside the edit form's table but submits
-             its own form via the form= attribute, keeping the markup valid. */}}
-        <form id="exDeleteForm" action="/exdel/" method="post">
+    <h1 class="page-title mb-3">{{ if .OneEx.ID }}{{ .OneEx.Name }}{{ else }}New exercise{{ end }}</h1>
+    <div class="alert alert-warning" id="exDeleteBlocked" role="alert" hidden>
+        <strong>{{ .OneEx.Name }} wasn't deleted.</strong> It has logged sets, and deleting it would orphan that history.
+        Rename it here, or move its sets to another exercise first.
+    </div>
+    <script src="{{ asset "js/dialog.js" }}"></script>
+    <script src="{{ asset "js/autosave.js" }}"></script>
+    <script>
+      if (new URLSearchParams(location.search).get('delete') === 'in-use') {
+        document.getElementById('exDeleteBlocked').hidden = false;
+      }
+    </script>
+    <div class="row g-4">
+        <div class="col-lg-7">
+        <section class="panel" aria-labelledby="exDetailsHeading">
+            <div class="panel-header">
+                <h2 class="panel-title" id="exDetailsHeading">Details</h2>
+                {{ if .OneEx.ID }}{{/* Overall autosave state (autosave.js); the
+                     line under each changed field is what screen readers hear. */}}
+                <span class="d-inline-flex align-items-center gap-2">
+                    <span id="exSaved" class="small save-state"></span>
+                </span>{{ end }}
+            </div>
+        <div class="panel-body pt-1">
+        {{/* The delete button lives inside the edit form but submits its own
+             form via the form= attribute, keeping the markup valid. */}}
+        <form id="exDeleteForm" action="/exdel/" method="post"
+              data-name="{{ .OneEx.Name }}"
+              onsubmit="var f = this; pumpConfirm({ title: 'Delete ' + f.dataset.name + '?', body: 'It is also removed from any routines that include it. This cannot be undone.', confirmLabel: 'Delete exercise', danger: true }).then(function (yes) { if (yes) f.submit(); }); return false;">
             <input name="id" type="hidden" value="{{ .OneEx.ID }}">
         </form>
-        <form action="/exercise/" method="post">
+        <form action="/exercise/" method="post" id="exForm"{{ if .OneEx.ID }} data-autosave{{ end }}>
         <input name="id" type="hidden" value="{{ .OneEx.ID }}">
-        <table class="table table-borderless">
-                <tr>
-                    <td>Group</td>
-                    <td>
-                        {{/* The group is chosen on the workout page and carried
-                             here, so it's read-only rather than a free-text
-                             field. The hidden input submits it. */}}
-                        <input name="group" type="hidden" value="{{ .OneEx.Group }}">
-                        <span class="badge rounded-pill text-bg-secondary" style="font-size:0.9rem;">{{ if .OneEx.Group }}{{ .OneEx.Group }}{{ else }}(no group){{ end }}</span>
-                    </td>
-                </tr>
-                <tr>
-                    <td>Name</td>
-                    <td><input name="name" type="text" class="form-control" value="{{ .OneEx.Name }}"></td>
-                </tr>
-                <tr>
-                    <td>Focus muscles</td>
-                    <td>
-                        {{ $grp := .OneEx.Group }}
-                        <div class="mb-2">
-                          <div class="form-label small text-body-secondary mb-1">Primary <span class="text-body-tertiary">— this group, full credit</span></div>
-                          {{ range .Muscles }}{{ if eq .Group $grp }}
-                          <div class="form-check form-check-inline">
-                            <input class="form-check-input" type="checkbox" name="primary" value="{{ .ID }}" id="pri-{{ .ID }}"{{ if index $.PrimaryIDs .ID }} checked{{ end }}>
-                            <label class="form-check-label small" for="pri-{{ .ID }}">{{ .Name }}</label>
-                          </div>
-                          {{ end }}{{ end }}
-                        </div>
-                        <div>
-                          <div class="form-label small text-body-secondary mb-1">Secondary <span class="text-body-tertiary">— any group, partial credit</span></div>
-                          {{ range .Muscles }}
-                          <div class="form-check form-check-inline">
-                            <input class="form-check-input" type="checkbox" name="secondary" value="{{ .ID }}" id="sec-{{ .ID }}"{{ if index $.SecondaryIDs .ID }} checked{{ end }}>
-                            <label class="form-check-label small" for="sec-{{ .ID }}">{{ .Name }} <span class="text-body-tertiary">· {{ .Group }}</span></label>
-                          </div>
-                          {{ end }}
-                        </div>
-                        <div class="form-text">A muscle checked primary wins if also checked secondary. Manage the muscle catalog in the Library.</div>
-                    </td>
-                </tr>
-                <tr>
-                    <td>Description</td>
-                    <td><textarea name="descr" rows="3" class="form-control" value="{{ .OneEx.Descr }}">{{ .OneEx.Descr }}</textarea></td>
-                </tr>
-                <tr>
-                    <td>Image link</td>
-                    <td><input name="image" type="text" class="form-control" value="{{ .OneEx.Image }}"></td>
-                </tr>
-                <tr>
-                    <td>Weight (default)</td>
-                    <td><input name="weight" type="number" step="any" min="0" class="form-control" value="{{ .OneEx.Weight }}"></td>
-                </tr>
-                <tr>
-                    <td>Reps (default)</td>
-                    <td><input name="reps" type="number" min="0" class="form-control" value="{{ .OneEx.Reps }}"></td>
-                </tr>
-                <tr>
-                    <td>Color</td>
-                    <td><input name="color" type="color" class="form-control form-control-color" value="{{ .OneEx.Color }}"></td>
-                </tr>
-                <tr>
-                    <td>Uses Voltra trainer</td>
-                    <td>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" name="voltra" id="voltraSwitch" role="switch"{{ if .OneEx.Voltra }} checked{{ end }}>
-                            <label class="form-check-label" for="voltraSwitch">Enabled</label>
-                        </div>
-                        <div class="form-text">Weight and reps are logged automatically from the trainer.</div>
-                    </td>
-                </tr>
-                <tr>
-                    <td>Bodyweight exercise</td>
-                    <td>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" name="bodyweight" id="bodyweightSwitch" role="switch"{{ if .OneEx.Bodyweight }} checked{{ end }}>
-                            <label class="form-check-label" for="bodyweightSwitch">Enabled</label>
-                        </div>
-                        <div class="form-text">The workout log pre-fills your latest body weight and offers an optional added-weight field (dumbbells, belt).</div>
-                    </td>
-                </tr>
-                <tr>
-                    <td><button type="submit" class="btn btn-primary">Save</button></td>
-                    <td>
-                        <button style="float: right;" type="submit" form="exDeleteForm" class="btn btn-danger">Delete</button>
-                    </td>
-                </tr>
-        </table>
+            <div class="settings-row">
+                <label class="settings-label" for="exGroup">Group</label>
+                {{/* The group decides where the exercise is listed on the
+                     workout page and which muscles can be its primary focus.
+                     Changing it moves the exercise (and its colour) to the
+                     new group; the page reloads to show that group's muscles. */}}
+                <input type="hidden" name="group" id="exGroupValue" value="{{ .OneEx.Group }}">
+                <select id="exGroup" class="form-select" data-group="{{ .OneEx.Group }}">
+                    {{ $cur := .OneEx.Group }}
+                    {{ if not $cur }}<option value="" selected>(no group)</option>{{ end }}
+                    {{ range .GroupMap }}<option value="{{ . }}"{{ if eq . $cur }} selected{{ end }}>{{ . }}</option>{{ end }}
+                </select>
+            </div>
+            <div class="settings-row">
+                <label class="settings-label" for="exName">Name</label>
+                <input name="name" id="exName" type="text" class="form-control" value="{{ .OneEx.Name }}" required>
+            </div>
+            {{ $grp := .OneEx.Group }}
+            <fieldset class="settings-row settings-row-block">
+                <legend class="settings-label fs-6 mb-0 float-none">Primary focus <span class="fw-normal small text-body-secondary">&nbsp;(this group, full credit)</span></legend>
+                <div class="settings-checks">
+                  {{ range .Muscles }}{{ if eq .Group $grp }}
+                  <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" name="primary" value="{{ .ID }}" id="pri-{{ .ID }}"{{ if index $.PrimaryIDs .ID }} checked{{ end }}>
+                    <label class="form-check-label small" for="pri-{{ .ID }}">{{ .Name }}</label>
+                  </div>
+                  {{ end }}{{ end }}
+                  <p class="settings-checks-empty small text-body-secondary mb-0" hidden>No focus muscles defined for {{ if .OneEx.Group }}{{ .OneEx.Group }}{{ else }}this group{{ end }} yet. Add them in <a href="/library/#groupManage">Library › Manage groups</a>.</p>
+                </div>
+            </fieldset>
+            <fieldset class="settings-row settings-row-block">
+                <legend class="settings-label fs-6 mb-0 float-none">Secondary focus <span class="fw-normal small text-body-secondary">&nbsp;(other groups, partial credit)</span></legend>
+                {{/* This group's own muscles are only offered as primary, so a
+                     muscle can't be both. A legacy secondary tick on one of
+                     them is carried through unchanged as a hidden field. */}}
+                {{ range .Muscles }}{{ if and (eq .Group $grp) (index $.SecondaryIDs .ID) }}<input type="hidden" name="secondary" value="{{ .ID }}">{{ end }}{{ end }}
+                <details class="sec-more" id="secMore">
+                  <summary class="sec-more-toggle"><i class="bi bi-chevron-right chev" aria-hidden="true"></i><span class="sec-more-label">Show other groups</span></summary>
+                  <div class="sec-groups">
+                  {{ range $g := $.GroupMap }}{{ if ne $g $grp }}
+                    <div class="sec-group">
+                      <div class="small fw-semibold text-body-secondary mb-1">{{ if $g }}{{ $g }}{{ else }}(no group){{ end }}</div>
+                      {{ range $.Muscles }}{{ if eq .Group $g }}
+                      <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="checkbox" name="secondary" value="{{ .ID }}" id="sec-{{ .ID }}"{{ if index $.SecondaryIDs .ID }} checked{{ end }}>
+                        <label class="form-check-label small" for="sec-{{ .ID }}">{{ .Name }}</label>
+                      </div>
+                      {{ end }}{{ end }}
+                    </div>
+                  {{ end }}{{ end }}
+                  </div>
+                </details>
+                <div class="form-text">Muscles from {{ if $grp }}{{ $grp }}{{ else }}this exercise's group{{ end }} are set as primary above. Manage the muscle list in <a href="/library/#groupManage">Library › Manage groups</a>.</div>
+            </fieldset>
+            <div class="settings-row settings-row-stack">
+                <label class="settings-label" for="exDescr">Description</label>
+                <textarea name="descr" id="exDescr" rows="3" class="form-control ex-descr">{{ .OneEx.Descr }}</textarea>
+            </div>
+            <div class="settings-row">
+                <label class="settings-label" for="exImage">Image link</label>
+                <input name="image" id="exImage" type="url" class="form-control" value="{{ .OneEx.Image }}" placeholder="https://…">
+            </div>
+            <div class="settings-row">
+                <label class="settings-label" for="exWeight">Default weight</label>
+                <input name="weight" id="exWeight" type="number" step="any" min="0" inputmode="decimal" class="form-control" value="{{ .OneEx.Weight }}">
+            </div>
+            <div class="settings-row">
+                <label class="settings-label" for="exReps">Default reps</label>
+                <input name="reps" id="exReps" type="number" min="0" inputmode="numeric" class="form-control" value="{{ .OneEx.Reps }}">
+            </div>
+            <div class="settings-row">
+                <label class="settings-label" for="exColor">Color</label>
+                <input name="color" id="exColor" type="color" class="form-control form-control-color" value="{{ .OneEx.Color }}">
+            </div>
+            <div class="settings-row">
+                <label class="settings-label" for="voltraSwitch">Uses Voltra trainer</label>
+                <div class="form-check form-switch m-0">
+                    <input class="form-check-input" type="checkbox" name="voltra" id="voltraSwitch" role="switch" aria-describedby="voltraHelp"{{ if .OneEx.Voltra }} checked{{ end }}>
+                    <label class="settings-state" for="voltraSwitch" data-state-for="voltraSwitch" aria-hidden="true"></label>
+                </div>
+                <div class="form-text" id="voltraHelp">When on, this exercise gets a Load button on the workout page: it sets the trainer's weight and also logs the set.</div>
+            </div>
+            <div class="settings-row">
+                <label class="settings-label" for="bodyweightSwitch">Bodyweight exercise</label>
+                <div class="form-check form-switch m-0">
+                    <input class="form-check-input" type="checkbox" name="bodyweight" id="bodyweightSwitch" role="switch" aria-describedby="bodyweightHelp"{{ if .OneEx.Bodyweight }} checked{{ end }}>
+                    <label class="settings-state" for="bodyweightSwitch" data-state-for="bodyweightSwitch" aria-hidden="true"></label>
+                </div>
+                <div class="form-text" id="bodyweightHelp">When on, the workout log pre-fills your latest body weight and offers an optional added-weight field (dumbbells, belt).</div>
+            </div>
+            {{/* An existing exercise saves each change as it's made
+                 (autosave.js); a new one has nothing to save into until it
+                 exists, so it keeps an explicit Create. Delete is always an
+                 explicit, confirmed action. */}}
+            <div class="d-flex align-items-center gap-2 pt-3">
+                {{ if .OneEx.ID }}
+                <noscript><button type="submit" class="btn btn-primary">Save exercise</button></noscript>
+                <span class="small text-body-secondary">Changes save as you make them.</span>
+                <button type="submit" form="exDeleteForm" class="btn btn-outline-danger ms-auto"><i class="bi bi-trash me-1" aria-hidden="true"></i>Delete</button>
+                {{ else }}
+                <button type="submit" class="btn btn-primary">Create exercise</button>
+                {{ end }}
+            </div>
         </form>
         </div>
+        </section>
         </div>
-        </div>
-        <div class="col-md">
-            <div class="card border-primary mb-3">
-                <div class="card-header">Image</div>
-                <div class="card-body">
+        <div class="col-lg-5 ex-side-col">
+            <section class="panel mb-4" aria-labelledby="exImageHeading">
+                <div class="panel-header"><h2 class="panel-title" id="exImageHeading">Image</h2></div>
+                <div class="panel-body">
                     {{ if .OneEx.Image }}
-                    <img src="{{ .OneEx.Image }}" alt="{{ .OneEx.Name }}" style="max-width: 100%;max-height: 100%;">
+                    <img src="{{ .OneEx.Image }}" alt="Reference image for {{ .OneEx.Name }}" class="img-fluid rounded">
                     {{ else }}
-                    <p class="small text-body-secondary mb-0">No image. Add an image link above.</p>
+                    <p class="small text-body-secondary mb-0">No image yet. Paste an image link in Details; it shows here once saved.</p>
                     {{ end }}
                 </div>
-            </div>
+            </section>
             {{ if and .Config.CVAutoLog .OneEx.ID }}
-            <div class="card border-info">
-                <div class="card-header">CV reference clip</div>
-                <div class="card-body">
+            <section class="panel" aria-labelledby="exCvHeading">
+                <div class="panel-header"><h2 class="panel-title" id="exCvHeading">Camera reference clip</h2></div>
+                <div class="panel-body">
                     <p class="small text-body-secondary mb-2">Improve auto-detection of <strong>{{ .OneEx.Name }}</strong> by recording a short side-on clip of yourself doing 3–5 reps.</p>
                     <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#cvReferenceModal">
-                        <i class="bi bi-record-circle"></i> Record reference clip
+                        <i class="bi bi-record-circle" aria-hidden="true"></i> Record reference clip
                     </button>
-                    <p class="small text-body-secondary mt-2 mb-0">A CLI alternative is available — run <code>python -m pump_cv.scripts.add_reference --video /path/clip.mp4 --exercise-name "{{ .OneEx.Name }}" --store /data/pump-cv/prototypes</code> on the pump-cv host.</p>
+                    <p class="small text-body-secondary mt-2 mb-0 text-break">A CLI alternative is available: run <code>python -m pump_cv.scripts.add_reference --video /path/clip.mp4 --exercise-name "{{ .OneEx.Name }}" --store /data/pump-cv/prototypes</code> on the pump-cv host.</p>
                 </div>
-            </div>
+            </section>
 
             <!-- Modal: in-browser MediaRecorder upload -->
-            <div class="modal fade" id="cvReferenceModal" tabindex="-1" aria-hidden="true">
+            <div class="modal fade" id="cvReferenceModal" tabindex="-1" aria-labelledby="cvReferenceTitle" aria-hidden="true">
               <div class="modal-dialog modal-lg modal-dialog-centered">
-                <div class="modal-content">
+                <div class="modal-content page-scope">
                   <div class="modal-header">
-                    <h5 class="modal-title">Record reference: {{ .OneEx.Name }}</h5>
+                    <h2 class="modal-title h5" id="cvReferenceTitle">Record reference: {{ .OneEx.Name }}</h2>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                   </div>
                   <div class="modal-body">
-                    <video id="refPreview" autoplay muted playsinline class="w-100 rounded mb-2 bg-body-tertiary" style="height:360px;object-fit:cover;"></video>
+                    <video id="refPreview" autoplay muted playsinline aria-label="Camera preview" class="w-100 rounded mb-2 bg-body-tertiary" style="height:360px;object-fit:cover;"></video>
                     <div class="d-flex gap-2 mb-2">
-                      <button type="button" class="btn btn-danger btn-sm" id="refStartBtn"><i class="bi bi-record-circle"></i> Start</button>
-                      <button type="button" class="btn btn-secondary btn-sm" id="refStopBtn" disabled><i class="bi bi-stop-circle"></i> Stop</button>
-                      <button type="button" class="btn btn-primary btn-sm ms-auto" id="refUploadBtn" disabled><i class="bi bi-cloud-arrow-up"></i> Upload</button>
+                      <button type="button" class="btn btn-outline-danger btn-sm" id="refStartBtn"><i class="bi bi-record-circle" aria-hidden="true"></i> Start</button>
+                      <button type="button" class="btn btn-secondary btn-sm" id="refStopBtn" disabled><i class="bi bi-stop-circle" aria-hidden="true"></i> Stop</button>
+                      <button type="button" class="btn btn-primary btn-sm ms-auto" id="refUploadBtn" disabled><i class="bi bi-cloud-arrow-up" aria-hidden="true"></i> Upload</button>
                     </div>
-                    <div id="refStatus" class="small text-body-secondary"></div>
+                    <div id="refStatus" class="small text-body-secondary" role="status"></div>
                   </div>
                 </div>
               </div>
             </div>
-
             <script>
             (function() {
               var exId = {{ .OneEx.ID }};
@@ -178,7 +215,7 @@
                   });
                   preview.srcObject = stream;
                 } catch (e) {
-                  setStatus('Could not open camera: ' + e.message, 'err');
+                  setStatus('Could not open the camera (' + e.message + '). Allow camera access for this site, then press Start again.', 'err');
                   throw e;
                 }
               }
@@ -218,14 +255,14 @@
                     method: 'POST', body: fd,
                   });
                   if (!r.ok) {
-                    var err = await r.text();
-                    setStatus('Upload failed (' + r.status + '): ' + err, 'err');
+                    await r.text().catch(function () {});
+                    setStatus('Upload failed (HTTP ' + r.status + '). pump-cv may be offline; check the CV admin page, then try Upload again.', 'err');
                     uploadBtn.disabled = false;
                     return;
                   }
                   setStatus('Uploaded and processed by pump-cv.', 'ok');
                 } catch (e) {
-                  setStatus('Upload error: ' + e.message, 'err');
+                  setStatus('Could not reach PUMP (' + e.message + '). Check your connection and try Upload again.', 'err');
                   uploadBtn.disabled = false;
                 }
               });
@@ -236,6 +273,120 @@
     </div>
     </div>
 
+    <script>
+    document.querySelectorAll('.settings-checks').forEach(function (box) {
+      var empty = box.querySelector('.settings-checks-empty');
+      if (empty) empty.hidden = !!box.querySelector('input');
+    });
+    // Secondary muscles: open the list when it's short or already has picks;
+    // otherwise keep it behind the disclosure with a count.
+    (function () {
+      var more = document.getElementById('secMore');
+      if (!more) return;
+      var boxes = more.querySelectorAll('input[type="checkbox"]');
+      var picked = more.querySelectorAll('input:checked').length;
+      var label = more.querySelector('.sec-more-label');
+      if (!boxes.length) { more.outerHTML = '<p class="small text-body-secondary mb-0">No muscles in other groups yet.</p>'; return; }
+      if (boxes.length <= 8 || picked) more.open = true;
+      function sync() {
+        var n = more.querySelectorAll('input:checked').length;
+        label.textContent = (more.open ? 'Hide' : 'Show') + ' other groups (' + boxes.length + ' muscles' + (n ? ', ' + n + ' selected' : '') + ')';
+      }
+      more.addEventListener('toggle', sync);
+      more.addEventListener('change', sync);
+      sync();
+    })();
+    document.title = {{ if .OneEx.ID }}{{ .OneEx.Name }} + ' · PUMP'{{ else }}'New exercise · PUMP'{{ end }};
+    // Autosave an existing exercise, the same model as Settings: each change
+    // posts the form (text and numbers after a typing pause), reported under
+    // the changed field, with the overall state in the Details header.
+    // Changing the group asks first: it moves the exercise to another list,
+    // gives it that group's colour, and turns its primary muscles secondary.
+    (function () {
+      var sel = document.getElementById('exGroup');
+      if (!sel || typeof pumpConfirm !== 'function') return;
+      // The dropdown itself isn't submitted: a hidden field carries the
+      // group, and changes only once a move is confirmed, so a save queued
+      // from typing elsewhere can never move the exercise early.
+      var hidden = document.getElementById('exGroupValue');
+      var confirmed = false, viaPointer = false, pending = false;
+      sel.addEventListener('pointerdown', function () { viaPointer = true; });
+      function ask() {
+        pending = false;
+        var from = sel.getAttribute('data-group'), to = sel.value;
+        if (to === from) return;
+        var prim = document.querySelectorAll('input[name="primary"]:checked').length;
+        pumpConfirm({
+          title: 'Move this exercise to ' + to + '?',
+          body: 'It will be listed under ' + to + ' on the workout page and take a colour from the ' + to + ' range.' +
+            (prim ? ' Its ' + from + ' primary ' + (prim === 1 ? 'muscle becomes' : 'muscles become') + ' secondary.' : ''),
+          ok: 'Move to ' + to,
+        }).then(function (ok) {
+          // Focus comes back to the dropdown (not <body>), whatever the answer.
+          setTimeout(function () { var a = document.activeElement; if (!a || a === document.body) sel.focus(); }, 0);
+          if (!ok) { sel.value = from; return; }
+          // Only now does the form carry the new group.
+          if (hidden) hidden.value = to;
+          confirmed = true;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      }
+      sel.addEventListener('change', function (e) {
+        if (confirmed) { confirmed = false; return; }
+        e.stopPropagation();
+        // Picked with the mouse or touch: ask now. Stepped with the arrow
+        // keys: wait until the choice is committed (Enter, or leaving the
+        // field), so each step doesn't pop a dialog (WCAG 3.2.2).
+        if (viaPointer) { viaPointer = false; ask(); } else { pending = true; }
+      });
+      // A press that opened the list and was dismissed (Esc) doesn't count as
+      // a pointer pick for the next arrow-key step.
+      sel.addEventListener('keydown', function (e) { viaPointer = false; if (e.key === 'Enter' && pending) { e.preventDefault(); ask(); } });
+      sel.addEventListener('blur', function () { viaPointer = false; if (pending) ask(); });
+    })();
+    (function () {
+      var form = document.getElementById('exForm');
+      if (!form || !form.hasAttribute('data-autosave')) return;
+      var name = document.getElementById('exName');
+      var weight = document.getElementById('exWeight');
+      var reps = document.getElementById('exReps');
+      pumpAutosave({
+        form: form,
+        status: document.getElementById('exSaved'),
+        validate: function (api) {
+          var ok = true;
+          function check(ctrl, bad, msg) {
+            if (bad) { api.fieldError(ctrl, msg); ok = false; } else api.clearFieldError(ctrl);
+          }
+          check(name, !name.value.trim(), 'The exercise needs a name.');
+          check(weight, weight.validity.badInput || weight.value === '' || +weight.value < 0, 'Default weight must be a number, 0 or more.');
+          check(reps, reps.validity.badInput || reps.value === '' || +reps.value < 0 || !Number.isInteger(+reps.value), 'Default reps must be a whole number, 0 or more.');
+          return ok;
+        },
+        onSaved: function (ex) {
+          // A new group means new primary-muscle choices (and a new colour):
+          // reload to show them.
+          var g = document.getElementById('exGroup'), gv = document.getElementById('exGroupValue');
+          if (g && gv && gv.value !== g.getAttribute('data-group')) { location.reload(); return; }
+          // Keep the page's own copies of the name in step.
+          if (ex && ex.name) {
+            var h = document.querySelector('h1.page-title');
+            if (h) h.textContent = ex.name;
+            document.title = ex.name + ' · PUMP';
+            var del = document.getElementById('exDeleteForm');
+            if (del) del.dataset.name = ex.name;
+          }
+        },
+      });
+    })();
+    // Live On/Off text beside each switch.
+    document.querySelectorAll('input[role="switch"]').forEach(function (sw) {
+      var el = document.querySelector('[data-state-for="' + sw.id + '"]');
+      if (!el) return;
+      function sync() { el.textContent = sw.checked ? 'On' : 'Off'; el.className = 'settings-state ' + (sw.checked ? 'is-on' : 'is-off'); }
+      sync(); sw.addEventListener('change', sync);
+    });
+    </script>
 
 {{ template "footer.html" }}
 {{ end }}

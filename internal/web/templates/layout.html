@@ -19,44 +19,47 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- Favicon: SVG preferred (scales to any size), PNG fallback -->
-    <link rel="icon" type="image/svg+xml" href="/fs/public/favicon.svg?v=5">
-    <link rel="icon" type="image/png" href="/fs/public/favicon.png?v=5">
+    <link rel="icon" type="image/svg+xml" href="{{ asset "favicon.svg" }}">
+    <link rel="icon" type="image/png" href="{{ asset "favicon.png" }}">
     <!-- PWA -->
-    <link rel="manifest" href="/manifest.json">
+    <link rel="manifest" href="{{ with .Manifest }}{{ . }}{{ else }}/manifest.json{{ end }}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <link rel="apple-touch-icon" href="/fs/public/favicon.png?v=5">
+    <link rel="apple-touch-icon" href="{{ asset "favicon.png" }}">
     {{ if eq .Config.NodePath "" }}
     <!-- Vendored copies embedded in the binary (internal/web/public/vendor/,
          see its README) so page views never reach a third-party CDN. -->
     <!-- Bootstrap Icons 1.11.3 -->
-    <link rel="stylesheet" href="/fs/public/vendor/bootstrap-icons/bootstrap-icons.css">
+    <link rel="stylesheet" href="{{ asset "vendor/bootstrap-icons/bootstrap-icons.css" }}">
     <!-- Source Sans Pro (the cosmo theme's font, normally a Google Fonts @import) -->
-    <link rel="stylesheet" href="/fs/public/vendor/source-sans-pro/source-sans-pro.css">
+    <link rel="stylesheet" href="{{ asset "vendor/source-sans-pro/source-sans-pro.css" }}">
     <!-- Bootstrap 5.3.3 (cosmo theme, aceberg-bootswatch-fork 5.3.3-2) -->
-    <link href="/fs/public/vendor/bootswatch-cosmo/bootstrap.min.css" rel="stylesheet">
-    <!-- Bootstrap JS 5.3.3 -->
-    <script src="/fs/public/vendor/bootstrap/bootstrap.bundle.min.js"></script>
-    <!-- Chart.js 4.4.1 -->
-    <script src="/fs/public/vendor/chart.js/chart.umd.js"></script>
+    <link href="{{ asset "vendor/bootswatch-cosmo/bootstrap.min.css" }}" rel="stylesheet">
+    <!-- Bootstrap JS 5.3.3 (deferred: only event handlers touch it) -->
+    <script src="{{ asset "vendor/bootstrap/bootstrap.bundle.min.js" }}" defer></script>
+    {{ if .Charts }}
+    <!-- Chart.js 4.4.1 (charting pages only) -->
+    <script src="{{ asset "vendor/chart.js/chart.umd.js" }}"></script>
+    {{ end }}
     {{ else }}
     <link rel="stylesheet" href="{{ .Config.NodePath }}/node_modules/bootstrap-icons/font/bootstrap-icons.css">
     <link href="{{ .Config.NodePath }}/node_modules/bootswatch/dist/cosmo/bootstrap.min.css" rel="stylesheet">
-    <script src="{{ .Config.NodePath }}/node_modules/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="{{ .Config.NodePath }}/node_modules/chart.js/dist/chart.umd.js"></script>
+    <script src="{{ .Config.NodePath }}/node_modules/bootstrap/dist/js/bootstrap.bundle.min.js" defer></script>
+    {{ if .Charts }}<script src="{{ .Config.NodePath }}/node_modules/chart.js/dist/chart.umd.js"></script>{{ end }}
     {{ end }}
     <!-- Global custom styles + shared JS helpers -->
-    <link rel="stylesheet" type="text/css" href="/fs/public/css/style.css">
-    <script src="/fs/public/js/common.js"></script>
+    <link rel="stylesheet" type="text/css" href="{{ asset "css/style.css" }}">
+    <script src="{{ asset "js/common.js" }}"></script>
 {{ end }}
 
 {{ define "page-body" }}
 </head>
 <body>
+    <a class="skip-link" href="#main">Skip to content</a>
     <nav class="navbar navbar-expand-sm bg-body-tertiary border-bottom">
         <div class="container-xl">
             <a class="navbar-brand" href="/">
-                <img src="/fs/public/logo.svg" alt="PUMP">
+                <img src="{{ asset "logo.svg" }}" alt="PUMP — Workout">
             </a>
             <button class="navbar-toggler border-0" type="button"
                 data-bs-toggle="collapse" data-bs-target="#mainNav"
@@ -66,32 +69,34 @@
             <div class="collapse navbar-collapse" id="mainNav">
                 <ul class="navbar-nav ms-auto mb-2 mb-sm-0 align-items-sm-center gap-sm-1">
                     <li class="nav-item">
-                        <a class="nav-link d-flex align-items-center gap-1" href="/wall/">
-                            <i class="bi bi-robot"></i><span>AI</span>
-                        </a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link d-flex align-items-center gap-1" href="/health/">
-                            <i class="bi bi-heart-pulse"></i><span>Health</span>
+                        <a class="nav-link d-flex align-items-center gap-1" href="/">
+                            <i class="bi bi-lightning-charge" aria-hidden="true"></i><span>Workout</span>
                         </a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link d-flex align-items-center gap-1" href="/stats/">
-                            <i class="bi bi-bar-chart-line"></i><span>Stats</span>
+                            <i class="bi bi-bar-chart-line" aria-hidden="true"></i><span>Stats</span>
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link d-flex align-items-center gap-1" href="/health/">
+                            <i class="bi bi-heart-pulse" aria-hidden="true"></i><span>Health</span>
                         </a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link d-flex align-items-center gap-1" href="/library/">
-                            <i class="bi bi-collection"></i><span>Library</span>
+                            <i class="bi bi-collection" aria-hidden="true"></i><span>Library</span>
                         </a>
                     </li>
                     <li class="nav-item">
                         <a class="nav-link d-flex align-items-center gap-1" href="/config/">
-                            <i class="bi bi-gear"></i><span>Settings</span>
+                            <i class="bi bi-gear" aria-hidden="true"></i><span>Settings</span>
                         </a>
                     </li>
                 </ul>
             </div>
         </div>
     </nav>
+    {{/* Closed in footer.html, so every page's content is the main landmark. */}}
+    <main id="main" tabindex="-1">
 {{ end }}

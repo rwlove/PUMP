@@ -31,6 +31,29 @@
   --wall-bad:       #5e1a1a;
   --wall-bad-hover: #7e2a2a;
   --wall-bad-fg:    #f5d6d6;
+  /* Surfaces and scrims used by the camera tiles, modals and calibration
+     wizard — named here so no raw colour lives outside this block. */
+  --wall-black:       #000;
+  --wall-white:       #fff;
+  --wall-card-base:   #1c1d22;     /* set-card tint base */
+  --wall-group-fallback: #6c757d;  /* set card with no group colour */
+  --wall-tile-border: #1f1f24;
+  --wall-tile-head:   #15151a;
+  --wall-toggle-off:  #2a2a30;
+  --wall-toggle-knob: #ddd;
+  --wall-toggle-on:   #2e7d32;
+  --wall-scrim-soft:  rgba(0, 0, 0, 0.4);
+  --wall-scrim:       rgba(0, 0, 0, 0.5);
+  --wall-scrim-mid:   rgba(0, 0, 0, 0.6);
+  --wall-scrim-hard:  rgba(0, 0, 0, 0.85);
+  --wall-overlay:     rgba(20, 20, 24, 0.95);
+  --wall-warn:        #6b5a1a;
+  --wall-warn-border: #8b7a3a;
+  --wall-error-bg:    #2a0a0a;
+  --wall-error-border:#6b1a1a;
+  /* The app's typeface (vendored Source Sans Pro, loaded by layout.html and
+     admin.html) so the kiosk and admin read as the same product. */
+  --wall-font: "Source Sans Pro", -apple-system, "Segoe UI", system-ui, sans-serif;
 }
 
 * { box-sizing: border-box; }
@@ -38,7 +61,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
 body {
   background: var(--wall-bg);
   color: var(--wall-fg);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: var(--wall-font);
   font-size: 18px;
   -webkit-user-select: none;
   user-select: none;
@@ -62,9 +85,11 @@ body.cursor-idle * {
   height: calc(100vh - var(--wall-navbar-h, 56px));
   gap: 0;
 }
-/* Stop the navbar from getting in the way — the kiosk's user-select:none
-   on body would otherwise apply here too. */
-.navbar { user-select: text; -webkit-user-select: text; }
+/* Kiosk: no app chrome. The wall is a wall-mounted display, so the shared
+   navbar and skip link are hidden (wall.css loads only on /wall/). --wall-navbar-h defaults to 0
+   so the grid and calibration overlay take the full viewport. */
+:root { --wall-navbar-h: 0px; }
+.navbar, .skip-link { display: none !important; }
 
 /* ─── Data column (full width since the right video pane was removed) ─── */
 .wall-data {
@@ -77,15 +102,16 @@ body.cursor-idle * {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: 24px 28px 16px;
+  padding: clamp(14px, 2vw, 28px) clamp(16px, 2.2vw, 36px) clamp(10px, 1.4vw, 20px);
   border-bottom: 1px solid var(--wall-divider);
 }
 .wall-date {
-  font-size: 1.6rem;
-  font-weight: 600;
+  font-size: clamp(1.6rem, 3.2vw, 3rem);
+  font-weight: 700;
 }
 .wall-clock {
-  font-size: 1.4rem;
+  white-space: nowrap;
+  font-size: clamp(1.5rem, 3.2vw, 3rem);
   color: var(--wall-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -94,47 +120,131 @@ body.cursor-idle * {
   overflow-y: auto;
   padding: 16px 16px 24px;
 }
+/* With no sets yet, the message sits in the middle of the space the list
+   will fill, rather than stranded at its top edge. */
+.wall-sets:has(> .wall-empty:only-child) { display: flex; }
+.wall-sets > .wall-empty:only-child { margin: auto; }
 .wall-empty {
   color: var(--wall-muted);
   text-align: center;
-  padding: 64px 0;
-  font-size: 1.2rem;
+  padding: clamp(32px, 6vh, 80px) 0;
+  font-size: clamp(1.2rem, 2.4vw, 2.2rem);
+}
+
+/* ─── Next up (planned session) ─────────────────────────────────────── */
+/* Read from across the gym: type scales with the viewport (clamp + vw), the
+   exercise to do now is a hero block, and the rest of the session follows in
+   smaller rows. Each carries its exercise colour as a left rule, like the set
+   cards below. */
+.wall-plan {
+  padding: clamp(12px, 1.6vw, 24px) clamp(16px, 2.2vw, 36px);
+  border-bottom: 1px solid var(--wall-divider);
+}
+.wall-plan[hidden] { display: none; }
+.wall-plan-title {
+  margin: 0 0 clamp(6px, 0.8vw, 12px);
+  font-size: clamp(0.95rem, 1.4vw, 1.4rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--wall-muted);
+}
+.wall-hero {
+  padding: clamp(8px, 1vw, 16px) 0 clamp(8px, 1vw, 16px) clamp(14px, 1.6vw, 24px);
+  border-left: clamp(6px, 0.7vw, 10px) solid var(--group-color, var(--wall-group-fallback));
+}
+.wall-hero-name {
+  font-size: clamp(1.9rem, 4.6vw, 4.5rem);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.wall-hero-target {
+  margin-top: 0.15em;
+  font-size: clamp(2.2rem, 5.6vw, 5.5rem);
+  font-weight: 800;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.wall-hero-set {
+  margin-top: 0.3em;
+  font-size: clamp(1.1rem, 2vw, 1.9rem);
+  font-weight: 600;
+  color: var(--wall-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wall-hero.is-done .wall-hero-name { font-size: clamp(1.5rem, 3vw, 2.8rem); color: var(--wall-muted); }
+.wall-plan-list {
+  list-style: none;
+  margin: clamp(10px, 1.4vw, 20px) 0 0;
+  padding: 0;
+  display: grid;
+  /* auto-fit: with few items they stretch to fill the row instead of
+     leaving empty columns while names are cut off. */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  gap: clamp(6px, 0.8vw, 12px) clamp(16px, 2vw, 32px);
+}
+.wall-plan-list[hidden] { display: none; }
+.wall-plan-item {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+  padding: 4px 0 4px 14px;
+  border-left: 5px solid var(--group-color, var(--wall-group-fallback));
+  font-size: clamp(1.15rem, 2.1vw, 2rem);
+}
+.wall-plan-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  /* Up to two lines, so a long name reads in full across the room instead
+     of being cut to "Seated Dumbell Fron…". */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.wall-plan-prog {
+  font-size: 0.75em;
+  color: var(--wall-muted);
+  font-variant-numeric: tabular-nums;
+}
+.wall-plan-target {
+  flex-shrink: 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.wall-plan-more {
+  padding: 4px 0;
+  color: var(--wall-muted);
+  font-size: clamp(1rem, 1.6vw, 1.5rem);
 }
 
 /* Set cards — current/most-recent on top */
 /* Sets are wrapped in a .wall-set-group container (one per contiguous
- * run of the same exercise). The group is the visual card; it owns the
- * per-exercise color stripe via a ::before pseudo-element painted full
- * height, so the color reads as a single continuous bar across all rows
- * of the exercise. Individual rows lose their card chrome so the group
- * is visually unified. */
+ * run of the same exercise). The group is the visual card, drawn in the
+ * exercise's own colour — a tinted fill and a full colour border, as on the
+ * workout page — so each movement reads as its own block from across the
+ * room. Individual rows lose their card chrome so the group is visually
+ * unified. */
 .wall-set-group {
   position: relative;
   margin-bottom: 12px;
-  /* Tint the card toward the exercise colour so each movement reads as its
-     own block from across the room — matches the workout page. Higher mix
-     than the app since the wall ground is near-black. */
-  background: color-mix(in srgb, var(--group-color, #6c757d) 14%, #1c1d22);
-  border: 1px solid var(--wall-divider);
+  /* Higher tint than the app since the wall ground is near-black. */
+  background: color-mix(in srgb, var(--group-color, var(--wall-group-fallback)) 14%, var(--wall-card-base));
+  border: 2px solid color-mix(in srgb, var(--group-color, var(--wall-group-fallback)) 75%, var(--wall-card-base));
   border-radius: 14px;
-  overflow: hidden; /* clip the stripe ::before to the rounded corners */
-  padding-left: 9px; /* reserve room for the stripe */
-  transition: 0.15s ease;
+  overflow: hidden;
+  transition: border-color 0.15s ease;
 }
-.wall-set-group::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 9px;
-  background: var(--group-color, #6c757d);
-}
-/* If any row in the group is pending or currently active, the group
- * picks up the corresponding accent at the card level. */
+/* The set being performed: an accent outline (a marker, not a glow). */
 .wall-set-group:has(.wall-set.is-current) {
   border-color: var(--wall-accent);
-  box-shadow: 0 0 0 3px rgba(39, 128, 227, 0.18);
+  outline: 3px solid var(--wall-accent);
+  outline-offset: 2px;
 }
 .wall-set-group:has(.wall-set[data-pending="true"]) {
   border-color: var(--wall-pending);
@@ -156,6 +266,16 @@ body.cursor-idle * {
 .wall-set[data-pending="true"] {
   background: var(--wall-pending-bg);
 }
+/* Keyboard focus: the row body (opens the recording) and the ✓/✗ / close
+   buttons get a visible ring in the CV accent. */
+.wall-set-body:focus-visible,
+.wall-set-btn:focus-visible,
+.wall-clip-close:focus-visible {
+  outline: 3px solid var(--wall-cv);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+.wall-set-body[role="button"] { cursor: pointer; }
 .wall-set-body {
   min-width: 0;
   display: flex;
@@ -163,7 +283,7 @@ body.cursor-idle * {
   gap: 4px;
 }
 .wall-set-name {
-  font-size: 1.4rem;
+  font-size: clamp(1.3rem, 2.2vw, 2rem);
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -180,7 +300,7 @@ body.cursor-idle * {
   text-transform: uppercase;
 }
 .wall-set-numbers {
-  font-size: 2rem;
+  font-size: clamp(1.8rem, 3.4vw, 3rem);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -224,13 +344,25 @@ body.cursor-idle * {
 
 /* Placeholder shown while wall.js fetches the camera list, or if
    pump-cv is unreachable. Spans both columns of the cams grid. */
+/* Read from across the gym: same scale as the plan rows (≥18px), spanning
+   the full column rather than a narrow centred block. */
 .wall-video-placeholder {
   grid-column: 1 / -1;
-  text-align: center;
+  width: 100%;
   color: var(--wall-muted);
-  padding: 24px;
+  padding: 12px 12px 8px;
 }
-.wall-video-msg { font-size: 0.95rem; }
+.wall-video-msg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  font-size: clamp(1.15rem, 1.8vw, 1.6rem);
+  line-height: 1.4;
+  text-align: left;
+}
+.wall-video-msg strong { color: var(--wall-fg); font-size: 1.15em; font-weight: 700; }
+.wall-video-sub { flex: 1 1 30ch; }
 
 /* ─── Live camera tiles ────────────────────────────────────────────────── */
 /* Sits between the header and the set list — fixed-aspect tiles, two
@@ -247,7 +379,7 @@ body.cursor-idle * {
   display: flex;
   flex-direction: column;
   background: var(--wall-deep);
-  border: 1px solid #1f1f24;
+  border: 1px solid var(--wall-tile-border);
   border-radius: 6px;
   overflow: hidden;
   min-height: 0; /* let .wall-cam-frame collapse */
@@ -257,9 +389,9 @@ body.cursor-idle * {
   align-items: center;
   justify-content: space-between;
   padding: 6px 10px;
-  background: #15151a;
+  background: var(--wall-tile-head);
   font-size: 0.85rem;
-  color: var(--wall-muted, #9a9aa3);
+  color: var(--wall-muted);
 }
 .wall-cam-name {
   text-transform: uppercase;
@@ -270,7 +402,7 @@ body.cursor-idle * {
   /* Fixed 16:9 aspect ratio so two tiles side-by-side stay compact and
      predictable; the set list below gets the rest of the column. */
   aspect-ratio: 16 / 9;
-  background: #000;
+  background: var(--wall-black);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -286,7 +418,7 @@ body.cursor-idle * {
 }
 .wall-cam-off {
   font-size: 0.85rem;
-  color: #4d4d55;
+  color: var(--wall-muted);
   text-transform: uppercase;
   letter-spacing: 0.1em;
 }
@@ -304,22 +436,28 @@ body.cursor-idle * {
 }
 .wall-cam-wait[hidden] { display: none; }
 /* Toggle switch — small, kiosk-friendly */
+/* The label is a 44×44 hit area; the visible 34×18 track sits centred in
+   it. The input stays focusable (visually hidden, not display:none) and its
+   focus ring is drawn on the track. */
 .wall-cam-toggle {
   position: relative;
   display: inline-block;
-  width: 34px;
-  height: 18px;
+  width: 44px;
+  height: 44px;
+  margin: -13px -5px;      /* keep the header row at its original height */
   cursor: pointer;
 }
 .wall-cam-toggle input {
+  position: absolute;
   opacity: 0;
-  width: 0;
-  height: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
 }
 .wall-cam-toggle-slider {
   position: absolute;
-  inset: 0;
-  background: #2a2a30;
+  inset: 13px 5px;
+  background: var(--wall-toggle-off);
   border-radius: 9px;
   transition: background 0.15s ease;
 }
@@ -330,15 +468,19 @@ body.cursor-idle * {
   width: 14px;
   left: 2px;
   top: 2px;
-  background: #ddd;
+  background: var(--wall-toggle-knob);
   border-radius: 50%;
   transition: transform 0.15s ease;
 }
 .wall-cam-toggle input:checked + .wall-cam-toggle-slider {
-  background: #2e7d32;
+  background: var(--wall-toggle-on);
 }
 .wall-cam-toggle input:checked + .wall-cam-toggle-slider::before {
   transform: translateX(16px);
+}
+.wall-cam-toggle input:focus-visible + .wall-cam-toggle-slider {
+  outline: 2px solid var(--wall-accent);
+  outline-offset: 2px;
 }
 
 /* ─── Status pip ───────────────────────────────────────────────────────── */
@@ -349,15 +491,16 @@ body.cursor-idle * {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.8rem;
+  /* Readable across the gym: scales with the screen like the rest of the wall. */
+  font-size: clamp(0.8rem, 1.1vw, 1.25rem);
   color: var(--wall-muted);
-  background: rgba(0,0,0,0.4);
+  background: var(--wall-scrim-soft);
   padding: 6px 12px;
   border-radius: 999px;
 }
 .wall-status-dot {
-  width: 10px;
-  height: 10px;
+  width: 0.8em;
+  height: 0.8em;
   border-radius: 50%;
   background: var(--wall-muted);
 }
@@ -374,7 +517,7 @@ body.cursor-idle * {
 .wall-sleep {
   position: fixed;
   inset: 0;
-  background: #000;
+  background: var(--wall-black);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -389,7 +532,8 @@ body.sleeping .wall-sleep {
 }
 .wall-sleep-msg {
   font-size: 0.9rem;
-  color: var(--wall-btn);
+  /* Dim on the black standby screen, but still readable (4.6:1). */
+  color: #7c7c82;
   letter-spacing: 0.2em;
   text-transform: uppercase;
 }
@@ -401,7 +545,7 @@ body.sleeping .wall-sleep { cursor: pointer; }
 .wall-clip-modal {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.85);
+  background: var(--wall-scrim-hard);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -423,8 +567,8 @@ body.sleeping .wall-sleep { cursor: pointer; }
   position: absolute;
   top: 8px;
   right: 12px;
-  background: rgba(0, 0, 0, 0.5);
-  color: #fff;
+  background: var(--wall-scrim);
+  color: var(--wall-white);
   border: 0;
   border-radius: 50%;
   width: 32px;
@@ -445,7 +589,7 @@ body.sleeping .wall-sleep { cursor: pointer; }
   height: auto;
   max-height: 75vh;
   object-fit: cover;
-  background: #000;
+  background: var(--wall-black);
   display: block;
 }
 .wall-clip-caption {
@@ -483,7 +627,7 @@ body.sleeping .wall-sleep { cursor: pointer; }
   right: 0;
   bottom: 0;
   left: 0;
-  background: var(--wall-bg, #0a0a0c);
+  background: var(--wall-bg);
   z-index: 1000;
   display: flex;
   align-items: center;
@@ -494,7 +638,7 @@ body.sleeping .wall-sleep { cursor: pointer; }
 .wall-calib-box {
   max-width: 1100px;
   width: 100%;
-  background: rgba(20, 20, 24, 0.95);
+  background: var(--wall-overlay);
   border: 1px solid var(--wall-divider);
   border-radius: 8px;
   padding: 32px;
@@ -502,11 +646,11 @@ body.sleeping .wall-sleep { cursor: pointer; }
 .wall-calib-title {
   margin: 0 0 12px 0;
   font-size: 1.6rem;
-  color: #fff;
+  color: var(--wall-white);
 }
 .wall-calib-intro {
   margin: 0 0 20px 0;
-  color: var(--wall-muted, #aaa);
+  color: var(--wall-muted);
   line-height: 1.4;
 }
 .wall-calib-prevs {
@@ -516,7 +660,7 @@ body.sleeping .wall-sleep { cursor: pointer; }
   margin: 16px 0 20px 0;
 }
 .wall-calib-prev {
-  background: #000;
+  background: var(--wall-black);
   border: 1px solid var(--wall-divider);
   border-radius: 4px;
   overflow: hidden;
@@ -541,8 +685,8 @@ body.sleeping .wall-sleep { cursor: pointer; }
   position: absolute;
   top: 6px;
   left: 8px;
-  background: rgba(0, 0, 0, 0.6);
-  color: #fff;
+  background: var(--wall-scrim-mid);
+  color: var(--wall-white);
   padding: 2px 8px;
   border-radius: 3px;
   font-size: 0.85rem;
@@ -560,7 +704,7 @@ body.sleeping .wall-sleep { cursor: pointer; }
 .wall-calib-status {
   text-align: center;
   font-size: 1rem;
-  color: #fff;
+  color: var(--wall-white);
   margin: 12px 0 16px 0;
   letter-spacing: 0.02em;
 }
@@ -572,7 +716,7 @@ body.sleeping .wall-sleep { cursor: pointer; }
 }
 .wall-calib-btn {
   background: var(--wall-btn);
-  color: #fff;
+  color: var(--wall-white);
   border: 1px solid var(--wall-btn-hover);
   border-radius: 4px;
   padding: 12px 24px;
@@ -584,11 +728,11 @@ body.sleeping .wall-sleep { cursor: pointer; }
 .wall-calib-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .wall-calib-btn-primary { background: var(--wall-ok); border-color: var(--wall-ok-hover); }
 .wall-calib-btn-primary:hover:not(:disabled) { background: var(--wall-ok-hover); }
-.wall-calib-btn-warn    { background: #6b5a1a; border-color: #8b7a3a; }
+.wall-calib-btn-warn    { background: var(--wall-warn); border-color: var(--wall-warn-border); }
 .wall-calib-btn-danger  { background: var(--wall-bad); border-color: var(--wall-bad-hover); }
 .wall-calib-error {
-  background: #2a0a0a;
-  border: 1px solid #6b1a1a;
+  background: var(--wall-error-bg);
+  border: 1px solid var(--wall-error-border);
   color: var(--wall-bad-fg);
   padding: 12px 16px;
   border-radius: 4px;
@@ -598,3 +742,75 @@ body.sleeping .wall-sleep { cursor: pointer; }
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Reduced motion: state still changes (colour, outline, label), it just
+   doesn't animate. The connecting dot holds steady instead of blinking. */
+@media (prefers-reduced-motion: reduce) {
+  .wall-set-group,
+  .wall-set,
+  .wall-status-dot,
+  .wall-status,
+  .wall-set-group * { transition: none !important; }
+  .wall-status[data-state="connecting"] .wall-status-dot { animation: none; opacity: 0.6; }
+}
+
+/* ─── Reject undo toast ───────────────────────────────────────────────── */
+/* Wall scale: readable from across the gym, with a 64px Undo target. The bar
+   along the bottom drains over --undo-ms and stops while the toast is
+   hovered or focused (the timer in wall.js pauses with it). */
+.wall-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  transform: translateX(-50%);
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 18px 18px 22px 32px;
+  border-radius: 18px;
+  background: var(--wall-fg);
+  color: var(--wall-bg);
+  box-shadow: 0 10px 40px var(--wall-scrim-mid);
+  overflow: hidden;
+}
+.wall-toast[hidden] { display: none; }
+.wall-toast-msg { font-size: 1.6rem; font-weight: 600; }
+.wall-toast-undo {
+  min-width: 120px;
+  min-height: 64px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--wall-bg);
+  color: var(--wall-fg);
+  font: inherit;
+  font-size: 1.5rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.wall-toast-undo:focus-visible { outline: 4px solid var(--wall-accent); outline-offset: 3px; }
+.wall-toast-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 6px;
+  width: 100%;
+  background: var(--wall-accent);
+  transform-origin: left;
+}
+.wall-toast.is-running .wall-toast-bar { animation: wall-toast-drain var(--undo-ms, 6000ms) linear forwards; }
+.wall-toast.is-paused .wall-toast-bar { animation-play-state: paused; }
+@keyframes wall-toast-drain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .wall-toast.is-running .wall-toast-bar { animation: none; }
+}
+@media (max-width: 600px) {
+  .wall-toast { gap: 16px; padding-left: 20px; bottom: 16px; }
+  .wall-toast-msg { font-size: 1.2rem; }
+}
+/* No scrollbar strip on the wall display (the set list still scrolls). */
+html, body, .wall-sets { scrollbar-width: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar, .wall-sets::-webkit-scrollbar { display: none; }

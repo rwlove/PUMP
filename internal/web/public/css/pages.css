@@ -1,0 +1,363 @@
+/* ─── Secondary pages (Health, Library, Settings, Exercise) ────────────────
+   Shared pieces for the pages that sit around the workout view. Global tokens
+   (--pump-ink, --pump-danger-ink, panel, radius scale) live in style.css; this
+   file only adds what these pages need on top. */
+
+/* One visible <h1> per page, sized as a page title rather than a hero. */
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Section headings inside a panel header: same look as .panel-title but a
+   real heading element so the outline is h1 → h2. */
+.panel-header h2.panel-title { font-size: 0.8rem; }
+
+/* Readable measure for explanatory copy; balanced rag, no one-word last lines. */
+.prose-measure { max-width: 62ch; }
+.page-scope p, .page-scope .form-text { text-wrap: pretty; }
+
+/* Destructive actions sit back until asked for: ghost by default, red only on
+   hover/focus, text in the readable danger ink. They still confirm in JS. */
+.btn-ghost-danger {
+  --bs-btn-color: var(--bs-secondary-color);
+  --bs-btn-bg: transparent;
+  --bs-btn-border-color: transparent;
+  --bs-btn-hover-color: var(--pump-danger-ink);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--pump-danger-ink) 12%, transparent);
+  --bs-btn-hover-border-color: color-mix(in srgb, var(--pump-danger-ink) 40%, transparent);
+  --bs-btn-active-color: var(--pump-danger-ink);
+  --bs-btn-active-bg: color-mix(in srgb, var(--pump-danger-ink) 18%, transparent);
+  --bs-btn-active-border-color: var(--pump-danger-ink);
+  --bs-btn-focus-shadow-rgb: 220, 53, 69;
+}
+.btn-outline-danger {
+  --bs-btn-color: var(--pump-danger-ink);
+  --bs-btn-border-color: var(--pump-danger-ink);
+}
+
+/* One button shape on every secondary page: all sizes (default, -sm, -lg,
+   icon) take the shared --r-control radius instead of Bootstrap's per-size
+   6px / 4px / 8px, so a row mixing sizes reads as one family. The Cosmo
+   theme hard-codes .btn { border-radius: 0 }, so the radius is set directly
+   as well as through the variable. The class pair outranks .btn-sm / -lg. */
+.page-scope .btn { --bs-btn-border-radius: var(--r-control); border-radius: var(--r-control); }
+.page-scope .btn-group > .btn { --bs-btn-border-radius: var(--r-control); }
+/* Fields take the input radius, and a button joined to a field in an
+   .input-group matches it so the pair's outer corners line up. */
+.page-scope .form-control,
+.page-scope .form-select { border-radius: var(--r-input); }
+.page-scope .input-group > .btn { --bs-btn-border-radius: var(--r-input); border-radius: var(--r-input); }
+/* Cosmo zeroes every radius, so it ships no input-group join rules: square
+   off the inner corners here so field + button read as one shape with the
+   --r-input radius only on the outside. A visually-hidden <label> leading
+   the group doesn't count as the first piece. */
+.page-scope .input-group > :not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.page-scope .input-group > :not(:first-child):not(.visually-hidden + *) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+
+/* Row icon actions (edit / move / delete) share one shape: a quiet border at
+   rest on every one of them, so the trash no longer reads as a different kind
+   of control from the pencil beside it. Hover is where they differ: neutral
+   fill for edit and move, the danger tint for delete. */
+.page-scope .btn-icon.btn-outline-secondary,
+.page-scope .btn-icon.btn-ghost-danger {
+  --bs-btn-color: var(--bs-secondary-color);
+  --bs-btn-bg: transparent;
+  --bs-btn-border-color: var(--bs-border-color);
+}
+.page-scope .btn-icon.btn-outline-secondary {
+  --bs-btn-hover-color: var(--bs-emphasis-color);
+  --bs-btn-hover-bg: var(--bs-secondary-bg);
+  --bs-btn-hover-border-color: var(--bs-secondary-color);
+  --bs-btn-active-color: var(--bs-emphasis-color);
+  --bs-btn-active-bg: var(--bs-tertiary-bg);
+  --bs-btn-active-border-color: var(--bs-secondary-color);
+}
+
+/* Square icon buttons keep a ≥24px target everywhere. */
+.btn-icon {
+  min-width: 2rem;
+  min-height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ─── Touch targets ──────────────────────────────────────────────────────── */
+@media (pointer: coarse), (max-width: 575.98px) {
+  .page-scope .btn,
+  .page-scope .form-control,
+  .page-scope .form-select,
+  .page-scope .input-group-text,
+  .page-scope .list-group-item-action,
+  .page-scope .tip-button,
+  .page-scope summary {
+    min-height: 44px;
+  }
+  /* A link styled as a button is inline-block: centre its text in the 44px. */
+  .page-scope a.btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.35em; }
+  .page-scope .btn-icon,
+  .page-scope .tip-button { min-width: 44px; }
+  .page-scope .form-check { min-height: 44px; display: flex; align-items: center; gap: 0.5rem; }
+  .page-scope .form-check-inline { display: inline-flex; margin-right: 1rem; }
+  .page-scope .form-check .form-check-input { width: 1.5rem; height: 1.5rem; margin-top: 0; flex-shrink: 0; }
+  .page-scope .form-switch .form-check-input { width: 2.75rem; height: 1.5rem; }
+  .page-scope .form-control-color { min-width: 44px; }
+  /* A checkbox or switch is only 24px tall, so its label is stretched over
+     the whole ≥44px .form-check row: tapping anywhere in the row toggles the
+     input (labels forward clicks), and the input keeps its focus ring. */
+  .page-scope .form-check { position: relative; min-width: 44px; }
+  .page-scope .form-check > label::after { content: ""; position: absolute; inset: 0; }
+}
+
+/* ─── Settings ───────────────────────────────────────────────────────────── */
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.5rem 1rem;
+  align-items: center;
+  padding: 0.75rem 0;
+  border-bottom: var(--panel-border);
+}
+.settings-row:last-of-type { border-bottom: 0; }
+.settings-row:has(textarea) { align-items: start; }
+.settings-row-block { display: block; margin: 0; min-width: 0; }
+.settings-row-block > legend { margin-bottom: 0.5rem !important; }
+.settings-row-block .form-text { margin-top: 0.5rem; }
+.settings-row > .settings-label { font-weight: 600; display: flex; align-items: center; }
+.settings-row .form-text { grid-column: 1 / -1; margin-top: 0; max-width: 70ch; }
+.settings-state { min-width: 2.5em; font-weight: 600; cursor: pointer; padding: 0.25rem 0.25rem 0.25rem 0.5rem; }
+.settings-state.is-on { color: var(--bs-success-text-emphasis); }
+.settings-state.is-off { color: var(--bs-secondary-color); }
+@media (max-width: 575.98px) {
+  .settings-row { grid-template-columns: 1fr; }
+}
+
+/* Settings autosave status in the Preferences header: muted while saving,
+   success ink once stored, danger ink (with Retry beside it) on failure. */
+.save-state { color: var(--bs-secondary-color); font-weight: 600; }
+.save-state.is-saved { color: var(--bs-success-text-emphasis); }
+.save-state.is-error { color: var(--pump-danger-ink); }
+
+/* Per-control save line under the setting (or muscle group) it reports on. */
+.inline-save {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.25rem;
+  color: var(--bs-secondary-color);
+}
+.inline-save[hidden] { display: none; }
+.inline-save.is-ok { color: var(--bs-success-text-emphasis); font-weight: 600; }
+.inline-save.is-err { color: var(--pump-danger-ink); font-weight: 600; }
+.inline-save-retry { font-weight: 600; }
+/* A setting whose last change didn't save: a tinted row and a danger
+   outline on its control, so the unsaved value can't pass as stored. */
+.settings-row.is-unsaved {
+  background: var(--bs-danger-bg-subtle);
+  border-radius: var(--r-control);
+  padding-left: 0.75rem;
+  padding-right: 0.75rem;
+}
+.settings-row.is-unsaved .form-control,
+.settings-row.is-unsaved .form-select,
+.settings-row.is-unsaved .form-check-input { border-color: var(--pump-danger-ink); }
+.muscle-chip.is-error { border-color: var(--pump-danger-ink); color: var(--pump-danger-ink); }
+
+/* Exercise › secondary muscles behind a disclosure, grouped. */
+.sec-more > summary { list-style: none; display: inline-flex; align-items: center; }
+/* A disclosure, styled as one: link-coloured text with a chevron that turns
+   when open (not a button, so it doesn't read as a card inside the card). */
+.sec-more-toggle {
+  gap: 0.35rem;
+  min-height: 32px;
+  padding: 0.25rem 0.25rem 0.25rem 0;
+  color: var(--pump-ink);
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: var(--r-control);
+}
+.sec-more-toggle:hover .sec-more-label { text-decoration: underline; text-underline-offset: 3px; }
+.sec-more-toggle:focus-visible { outline: 2px solid var(--pump-ink); outline-offset: 2px; }
+.sec-more-toggle .chev { transition: transform .15s ease; font-size: 0.85em; }
+.sec-more[open] > .sec-more-toggle .chev { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .sec-more-toggle .chev { transition: none; } }
+.sec-more > summary::-webkit-details-marker { display: none; }
+.sec-groups { margin-top: 0.75rem; display: grid; gap: 0.75rem; }
+.sec-group:not(:has(input)) { display: none; }
+
+/* Muscle catalog chips: the remove control is a real ≥24px button. */
+.muscle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0 0 0 0.75rem;
+  margin: 0 0.35rem 0.4rem 0;
+  border-radius: var(--r-pill);
+  background: var(--bs-secondary-bg);
+  border: var(--panel-border);
+  font-size: 0.875rem;
+}
+.muscle-chip button {
+  min-width: 28px;
+  min-height: 28px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--bs-secondary-color);
+  line-height: 1;
+}
+.muscle-chip button:hover,
+.muscle-chip button:focus-visible { color: var(--pump-danger-ink); background: color-mix(in srgb, var(--pump-danger-ink) 12%, transparent); }
+@media (pointer: coarse), (max-width: 575.98px) {
+  .muscle-chip button { min-width: 44px; min-height: 44px; }
+}
+
+/* ─── Health dashboard ───────────────────────────────────────────────────── */
+/* The link fills its grid column so the panel's h-100 resolves and every
+   tile in a row matches the tallest one. */
+a.health-tile-link { text-decoration: none; color: inherit; display: block; height: 100%; border-radius: var(--r-card); }
+a.health-tile-link .panel { transition: transform .12s ease, box-shadow .12s ease; }
+a.health-tile-link:hover .panel { transform: translateY(-2px); box-shadow: var(--elev-2); }
+@media (prefers-reduced-motion: reduce) {
+  a.health-tile-link .panel { transition: none; }
+  a.health-tile-link:hover .panel { transform: none; }
+}
+.health-spark { height: 48px; }
+.health-note { min-height: 1.25rem; margin-top: 0.25rem; font-size: 0.8125rem; color: var(--bs-secondary-color); }
+.health-note:empty { min-height: 0; margin: 0; }
+.health-asof { font-size: 0.8125rem; color: var(--bs-secondary-color); margin-top: 0.25rem; }
+.health-asof:empty { display: none; }
+/* An old reading: value drops to secondary colour and the tile border goes
+   dashed, so it can't be mistaken for today's number. Not opacity, which
+   would fail contrast. */
+.panel.is-stale { border-style: dashed; box-shadow: none; }
+.panel.is-stale .stat-value { color: var(--bs-secondary-color); }
+.panel.is-stale .health-asof { color: var(--bs-warning-text-emphasis); }
+.health-week { display: flex; gap: 6px; margin-top: 0.5rem; }
+/* Round markers, not boxes: they report, they aren't buttons. */
+.health-day {
+  flex: 0 0 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 0;
+  background: var(--bs-secondary-bg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+}
+.health-day.is-on { background: var(--pump-fill); color: var(--bs-white); }
+.health-day.is-today { box-shadow: 0 0 0 2px var(--bs-body-bg), 0 0 0 4px var(--bs-emphasis-color); }
+.health-week { justify-content: space-between; }
+.health-week-ends { display: flex; justify-content: space-between; margin-top: 2px; }
+.health-week-ends[hidden] { display: none; }
+.health-tile-link [id$="-delta"] { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* ─── Library ────────────────────────────────────────────────────────────── */
+/* A heading for a run of panels, styled like .panel-title. */
+.section-heading {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: var(--bs-secondary-color);
+}
+
+/* Collapsible panel built on <details>: the summary is the panel header. */
+details.panel > summary {
+  list-style: none;
+  cursor: pointer;
+}
+details.panel > summary::-webkit-details-marker { display: none; }
+details.panel > summary .chev { transition: transform .15s ease; color: var(--bs-secondary-color); }
+details.panel[open] > summary .chev { transform: rotate(90deg); }
+details.panel:not([open]) > summary { border-bottom: 0; }
+details.panel > summary:focus-visible { outline: 2px solid var(--pump-ink); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) { details.panel > summary .chev { transition: none; } }
+
+.library-group { scroll-margin-top: 1rem; }
+.library-group .panel-header .count { color: var(--bs-secondary-color); font-weight: 500; font-variant-numeric: tabular-nums; }
+.library-item .swatch { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.library-search { max-width: 260px; }
+@media (max-width: 575.98px) { .library-search { max-width: none; } }
+/* Rows with an action cluster wrap rather than clip: at narrow widths or
+   large text the buttons drop under the name (details.panel clips overflow),
+   and the cluster itself wraps if even a full line can't hold it. */
+.list-group-item:has(> .library-actions) { flex-wrap: wrap; }
+.library-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.25rem; margin-left: auto; max-width: 100%; }
+/* A collapsible panel's header wraps its trailing hint under the title
+   rather than clipping it at narrow widths or large text sizes. */
+details.panel > summary.panel-header { flex-wrap: wrap; row-gap: 0.25rem; }
+
+/* Page gutters: at least 16px a side (Bootstrap's container default is
+   12px). Set on the container only; .row resets its own gutter variable. */
+.container-xl.page-scope,
+.container-lg.page-scope { --bs-gutter-x: 2rem; }
+.library-name { min-width: 0; overflow-wrap: break-word; }
+
+.routine-item-row .ri-sets,
+.routine-item-row .ri-reps,
+.routine-item-row .ri-weight { max-width: 72px; text-align: center; }
+/* Routine editor on a phone: the exercise picker gets a full line so its
+   name is readable ("30° Incline…", not "30 Inclir"); sets × reps and the
+   move / remove buttons sit on the line below. */
+@media (max-width: 575.98px) {
+  .routine-item-row { margin-bottom: 0.75rem !important; }
+  /* Line 1: the exercise (nearly full width, so its name is readable) and
+     ×. Line 2: sets × reps @ lb, then ↑ ↓. */
+  .routine-item-row .ri-ex {
+    flex: 1 1 calc(100% - 44px);
+    min-width: 0;
+    border-radius: var(--r-input) 0 0 var(--r-input) !important;
+    margin-bottom: 4px;
+  }
+  .routine-item-row > .btn[title="Remove"] { order: 1; margin-bottom: 4px; border-radius: 0 var(--r-input) var(--r-input) 0 !important; }
+  .routine-item-row > .ri-sets,
+  .routine-item-row > .ri-reps,
+  .routine-item-row > .ri-weight,
+  .routine-item-row > .input-group-text,
+  .routine-item-row > .btn[title="Move up"],
+  .routine-item-row > .btn[title="Move down"] { order: 2; }
+  .routine-item-row > .btn[title="Move down"] { border-radius: 0 var(--r-input) var(--r-input) 0 !important; }
+  .routine-item-row .ri-sets {
+    margin-left: 0 !important;
+    border-top-left-radius: var(--r-input) !important;
+    border-bottom-left-radius: var(--r-input) !important;
+  }
+  .routine-item-row .ri-sets,
+  .routine-item-row .ri-reps,
+  .routine-item-row .ri-weight { max-width: none; flex: 1 1 0; min-width: 2.75rem; padding-left: 2px; padding-right: 2px; }
+  .routine-item-row .input-group-text { padding-left: 4px; padding-right: 4px; }
+}
+/* A stale panel's sparkline reads as history, not "rising now". */
+.panel.is-stale .health-spark { opacity: 0.4; filter: grayscale(1); }
+/* A field flagged invalid stays visibly marked after focus leaves it. */
+.routine-item-row .form-control[aria-invalid="true"] {
+  border-color: var(--bs-form-invalid-border-color);
+  box-shadow: 0 0 0 1px var(--bs-form-invalid-border-color);
+}
+/* Long text fields take the full row under their label (the description
+   was a cramped half-width box with an inner scrollbar). */
+.settings-row-stack { grid-template-columns: minmax(0, 1fr); }
+.ex-descr { field-sizing: content; min-height: 5.5rem; max-height: 24rem; }
+/* A one-line note whose detail opens on demand (keeps prose lighter than
+   the chart it explains). The summary is a 44px-tall tap target on phones. */
+.note-more > summary { cursor: pointer; list-style-position: inside; }
+.note-more > summary::marker { color: var(--bs-secondary-color); }
+@media (pointer: coarse) { .note-more > summary { min-height: 44px; display: list-item; padding-block: 12px; } }
+/* Exercise page, desktop: the short Image card stays in view beside the long
+   Details form instead of leaving the right column empty below it. */
+@media (min-width: 992px) {
+  .ex-side-col { position: sticky; top: calc(var(--nav-h, 56px) + 16px); align-self: flex-start; }
+}

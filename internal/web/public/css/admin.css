@@ -1,99 +1,142 @@
-/* PUMP CV admin panel — reuses the wall.css colour tokens.
- * Designed for both touch (tablet/wall) and desktop browser use.
+/* PUMP CV admin panel. Renders inside the shared app shell (layout.html
+ * navbar + style.css), so it follows the app's light/dark theme. Its local
+ * tokens map onto Bootstrap's theme variables rather than the kiosk's fixed
+ * near-black palette in wall.css (which admin no longer loads).
  */
 
-body.admin {
-  cursor: auto;            /* override wall.css's cursor:none */
-  -webkit-user-select: text;
-  user-select: text;
+.admin {
+  --adm-fg:        var(--bs-body-color);
+  --adm-muted:     var(--bs-secondary-color);
+  --adm-panel:     var(--bs-tertiary-bg);
+  --adm-deep:      var(--bs-secondary-bg);
+  --adm-divider:   var(--bs-border-color);
+  --adm-btn:       var(--bs-secondary-bg);
+  --adm-accent:    var(--pump-fill);
+  --adm-cv:        var(--pump-ink);
+  --adm-white:     #fff;
+  --adm-pending:   var(--bs-warning-text-emphasis);
+  --adm-pending-bg:var(--bs-warning-bg-subtle);
+  --adm-danger:    var(--pump-danger-ink);
   font-size: 15px;
-  height: auto;
-  overflow: auto;
 }
 
-.admin-header {
+.admin-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 16px;
-  padding: 14px 24px;
-  border-bottom: 1px solid var(--wall-divider);
-  background: var(--wall-panel);
-}
-.admin-header h1 {
-  margin: 0;
-  font-size: 1.2rem;
-  font-weight: 600;
+  gap: 4px 12px;
+  padding-top: 1.5rem;
+  padding-bottom: 0.75rem;
 }
 .admin-build {
   font-family: ui-monospace, monospace;
   font-size: 0.8rem;
-  color: var(--wall-muted);
+  color: var(--adm-muted);
 }
-.admin-link {
-  margin-left: auto;
-  color: var(--wall-cv);
-  text-decoration: none;
-  font-size: 0.9rem;
-}
-.admin-link + .admin-link { margin-left: 16px; }
-.admin-link:hover { text-decoration: underline; }
 
+/* Tab strip. The seven tabs wrap onto a second line on narrow screens rather
+   than scrolling sideways behind a clip, so every tab is always visible. The
+   strip is pulled left by one tab's padding so the first label lines up with
+   the page title and content in the same .container-xl. */
+.admin-tabs-wrap {
+  position: relative;
+  border-bottom: 1px solid var(--adm-divider);
+}
 .admin-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0;
-  border-bottom: 1px solid var(--wall-divider);
-  background: var(--wall-panel);
-  overflow-x: auto;
+  margin-left: -12px;
 }
 .admin-tab {
+  flex: 0 0 auto;
   background: none;
   border: none;
-  color: var(--wall-muted);
-  padding: 12px 20px;
+  color: var(--adm-muted);
+  padding: 10px 12px;
   font-size: 0.95rem;
   cursor: pointer;
   border-bottom: 3px solid transparent;
   white-space: nowrap;
   font-family: inherit;
 }
-.admin-tab:hover { color: var(--wall-fg); }
+.admin-tab:hover { color: var(--adm-fg); }
+.admin-tab:focus-visible,
+.admin-pane:focus-visible,
+.admin-body button:focus-visible,
+.admin-body input:focus-visible,
+.admin-gallery-tile:focus-visible {
+  outline: 2px solid var(--adm-cv);
+  outline-offset: -2px;
+}
 .admin-tab.is-active {
-  color: var(--wall-fg);
-  border-bottom-color: var(--wall-accent);
+  color: var(--adm-fg);
+  border-bottom-color: var(--adm-accent);
 }
 
-.admin-body { padding: 24px; max-width: 1100px; margin: 0 auto; }
+.admin-body { padding-top: 24px; padding-bottom: 24px; }
+.admin-tab.is-active { font-weight: 600; }
 
 .admin-pane { display: none; }
 .admin-pane.is-active { display: block; }
-.admin-pane h2 {
-  margin: 0 0 12px;
-  font-size: 1.4rem;
-  font-weight: 600;
+.admin-pane h2,
+.admin-setup h2 {
+  margin: 0 0 8px;
+  font-size: 1.25rem;      /* 20px vs 15px body = 1.33× */
+  font-weight: 650;
+  line-height: 1.25;
 }
-.admin-muted { color: var(--wall-muted); margin-top: 0; }
+.admin-pane h3 {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--adm-muted);
+}
+.admin-pane h3 ~ h3 { margin-top: 16px; }
+.admin-muted { color: var(--adm-muted); margin-top: 0; max-width: 70ch; line-height: 1.5; text-wrap: pretty; }
+.admin-empty {
+  color: var(--adm-muted);
+  border: 1px dashed var(--adm-divider);
+  border-radius: var(--r-card);
+  padding: 18px;
+  max-width: 70ch;
+}
 
 .admin-json {
-  background: var(--wall-panel);
-  border: 1px solid var(--wall-divider);
-  border-radius: 10px;
+  background: var(--adm-panel);
+  border: 1px solid var(--adm-divider);
+  border-radius: var(--r-card);
   padding: 16px;
   font-family: ui-monospace, monospace;
   font-size: 0.85rem;
-  color: var(--wall-fg);
+  color: var(--adm-fg);
   max-height: 60vh;
   overflow: auto;
   white-space: pre;
 }
 
 .admin-stub {
-  background: var(--wall-pending-bg);
-  color: var(--wall-pending);
-  border: 1px solid var(--wall-pending);
-  border-radius: 10px;
+  background: var(--adm-pending-bg);
+  color: var(--adm-pending);
+  border: 1px solid var(--adm-pending);
+  border-radius: var(--r-card);
   padding: 14px 18px;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  max-width: 70ch;
+  margin-bottom: 12px;
 }
+.admin-stub strong { display: block; color: var(--adm-fg); margin-bottom: 2px; }
+.admin-stub-detail {
+  margin-top: 6px;
+  font-family: ui-monospace, monospace;
+  font-size: 0.8rem;
+  color: color-mix(in srgb, var(--adm-pending) 55%, var(--adm-fg));
+  overflow-wrap: anywhere;
+}
+.admin-save-status:not(:empty) { margin-top: 12px; }
 
 /* ─── Threshold sliders ──────────────────────────────────────────────── */
 .admin-slider-row {
@@ -102,7 +145,7 @@ body.admin {
   align-items: center;
   gap: 14px;
   padding: 10px 0;
-  border-bottom: 1px solid var(--wall-divider);
+  border-bottom: 1px solid var(--adm-divider);
 }
 .admin-slider-row label {
   font-weight: 500;
@@ -110,20 +153,25 @@ body.admin {
 .admin-slider-row input[type=range] {
   width: 100%;
 }
+@media (max-width: 600px) {
+  .admin-slider-row { grid-template-columns: 1fr 64px; }
+  .admin-slider-row label { grid-column: 1 / -1; }
+  .admin-list-row { grid-template-columns: 1fr auto; }
+  .admin-list-row .admin-path { grid-column: 1 / -1; grid-row: 2; }
+}
 .admin-slider-row .value {
   font-family: ui-monospace, monospace;
   font-size: 0.95rem;
-  color: var(--wall-cv);
+  color: var(--adm-cv);
   text-align: right;
 }
 .admin-save-btn {
   margin-top: 16px;
   padding: 10px 20px;
   border: none;
-  border-radius: 8px;
-  background: linear-gradient(150deg,
-    color-mix(in srgb, var(--wall-accent) 84%, #63c2ff), var(--wall-accent));
-  color: white;
+  border-radius: var(--r-control);
+  background: var(--pump-fill);
+  color: var(--adm-white);
   font-size: 0.95rem;
   cursor: pointer;
 }
@@ -142,25 +190,43 @@ body.admin {
   grid-template-columns: 1fr auto auto auto;
   align-items: center;
   gap: 16px;
-  background: var(--wall-panel);
-  border: 1px solid var(--wall-divider);
-  border-radius: 10px;
+  background: var(--adm-panel);
+  border: 1px solid var(--adm-divider);
+  border-radius: var(--r-card);
   padding: 12px 16px;
 }
 .admin-list-row .name { font-weight: 600; }
-.admin-list-row .meta { color: var(--wall-muted); font-size: 0.85rem; }
+.admin-list-row .meta { color: var(--adm-muted); font-size: 0.85rem; overflow-wrap: anywhere; }
 .admin-list-row button {
   background: none;
-  border: 1px solid var(--wall-divider);
-  color: var(--wall-fg);
+  border: 1px solid var(--adm-divider);
+  color: var(--adm-fg);
   padding: 6px 12px;
-  border-radius: 6px;
+  border-radius: var(--r-control);
   cursor: pointer;
   font-size: 0.85rem;
 }
-.admin-list-row button.danger {
-  border-color: var(--wall-danger);
-  color: var(--wall-danger);
+.admin-list-row button.danger { color: var(--adm-muted); }
+.admin-list-row button.danger:hover,
+.admin-list-row button.danger:focus-visible {
+  border-color: var(--adm-danger);
+  color: color-mix(in srgb, var(--adm-danger) 55%, var(--adm-white));
+}
+.admin-list-row button,
+.admin-save-btn,
+.admin-tab { min-height: 32px; }
+
+/* ─── HSV calibration ─────────────────────────────────────────────────── */
+.admin-hsv { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 24px; }
+@media (max-width: 760px) { .admin-hsv { grid-template-columns: 1fr; } }
+.admin-file-label { display: block; font-weight: 500; margin-bottom: 6px; }
+#hsvFile { display: block; max-width: 100%; margin-bottom: 8px; color: var(--adm-fg); }
+.admin-hsv-img { max-width: 100%; border: 1px solid var(--adm-divider); border-radius: var(--r-control); }
+.admin-hsv-mask { background: var(--adm-deep); }
+
+@media (pointer: coarse), (max-width: 575.98px) {
+  .admin-tab, .admin-list-row button, .admin-save-btn { min-height: 44px; }
+  .admin-slider-row input[type=range] { min-height: 44px; }
 }
 
 /* ─── Snapshot gallery ───────────────────────────────────────────────── */
@@ -170,9 +236,9 @@ body.admin {
   gap: 12px;
 }
 .admin-gallery-tile {
-  background: var(--wall-panel);
-  border: 1px solid var(--wall-divider);
-  border-radius: 8px;
+  background: var(--adm-panel);
+  border: 1px solid var(--adm-divider);
+  border-radius: var(--r-control);
   overflow: hidden;
   cursor: pointer;
 }
@@ -182,11 +248,22 @@ body.admin {
   object-fit: cover;
   display: block;
 }
+.admin-gallery-tile img { aspect-ratio: 11 / 7; }
 .admin-gallery-tile .caption {
   padding: 6px 10px;
-  font-size: 0.78rem;
-  color: var(--wall-muted);
+  font-size: 0.8rem;
+  color: var(--adm-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Server setup reference (env var names live here, not on end-user pages). */
+.admin-setup { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--adm-divider); }
+.admin-setup dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 0; max-width: 80ch; }
+.admin-setup dt { font-family: ui-monospace, monospace; font-size: 0.85rem; color: var(--adm-cv); min-width: 0; overflow-wrap: anywhere; }
+.admin-setup dd { margin: 0; min-width: 0; color: var(--adm-muted); text-wrap: pretty; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .admin-setup dl { grid-template-columns: minmax(0, 1fr); } .admin-setup dd { margin-bottom: 8px; } }
+
+/* Page gutters: at least 16px a side, matching the other pages. */
+.admin .container-xl { --bs-gutter-x: 2rem; }

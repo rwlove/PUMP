@@ -1,21 +1,151 @@
 {{ define "library.html" }}
 {{ template "page-head" . }}
+    <link rel="stylesheet" type="text/css" href="{{ asset "css/pages.css" }}">
 {{ template "page-body" . }}
-<div class="container-xl py-4">
+<div class="container-xl py-4 page-scope">
+  <div class="alert alert-warning" id="exGone" role="alert" tabindex="-1" hidden>That exercise no longer exists. It may have been deleted or merged into another one.</div>
+  <script>if (new URLSearchParams(location.search).get('gone') === '1') { var g = document.getElementById('exGone'); g.hidden = false; setTimeout(function() { g.focus(); }, 0); }</script>
 
   <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-    <h4 class="mb-0"><i class="bi bi-collection me-2"></i>Exercise Library</h4>
-    <input type="text" id="librarySearch" class="form-control form-control-sm" style="max-width:260px;"
-      placeholder="Filter exercises…" oninput="filterLibrary()" autocomplete="off">
+    <h1 class="page-title"><i class="bi bi-collection" aria-hidden="true"></i>Exercise Library</h1>
+    <div class="library-search flex-grow-1 flex-sm-grow-0" role="search">
+      <label for="librarySearch" class="visually-hidden">Filter exercises</label>
+      <input type="search" id="librarySearch" class="form-control form-control-sm"
+        placeholder="Filter exercises…" oninput="filterLibrary()" autocomplete="off">
+    </div>
   </div>
 
-  <!-- ── Group management ─────────────────────────────────────────────────── -->
-  <div class="card mb-4">
-    <div class="card-header d-flex align-items-center justify-content-between">
-      <span class="fw-semibold"><i class="bi bi-diagram-3 me-2"></i>Groups</span>
+  <!-- ── Routines (workout templates) ─────────────────────────────────────── -->
+  <section class="panel mb-4" aria-labelledby="routinesHeading">
+    <div class="panel-header">
+      <h2 class="panel-title" id="routinesHeading"><i class="bi bi-list-check me-2" aria-hidden="true"></i>Routines</h2>
     </div>
-    <div class="card-body">
-      <p class="small text-body-secondary">
+    <div class="panel-body">
+      <p class="small text-body-secondary prose-measure">
+        A routine is a reusable template: exercises in order, each with sets × reps
+        and an optional weight. Start one from the workout page to pre-fill the day.
+      </p>
+      <ul class="list-group mb-3" id="routineList">
+        {{ range .Routines }}
+        <li class="list-group-item d-flex align-items-center gap-2" data-id="{{ .ID }}">
+          <span class="flex-grow-1 library-name">
+            <span class="fw-semibold">{{ .Name }}</span>
+            <span class="small text-body-secondary">· {{ len .Items }} sets</span>
+          </span>
+          <span class="library-actions">
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-icon" aria-label="Edit routine {{ .Name }}" title="Edit" onclick="routineEdit({{ .ID }})"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm btn-ghost-danger btn-icon" aria-label="Delete routine {{ .Name }}" title="Delete" onclick="routineDelete({{ .ID }})"><i class="bi bi-trash" aria-hidden="true"></i></button>
+          </span>
+        </li>
+        {{ else }}
+        <li class="list-group-item small text-body-secondary">No routines yet. Name one below, then add its exercises.</li>
+        {{ end }}
+      </ul>
+      <div class="input-group input-group-sm" style="max-width:360px;">
+        <label for="newRoutineName" class="visually-hidden">New routine name</label>
+        <input type="text" id="newRoutineName" class="form-control" placeholder="New routine name" autocomplete="off"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();routineAdd();}">
+        <button type="button" class="btn btn-primary" onclick="routineAdd()"><i class="bi bi-plus me-1" aria-hidden="true"></i>Add routine</button>
+      </div>
+      <div id="routineStatus" class="small mt-2" role="status"></div>
+    </div>
+  </section>
+
+  <!-- Routine editor modal -->
+  <div class="modal fade" id="routineModal" tabindex="-1" aria-labelledby="routineModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+      <div class="modal-content page-scope">
+        <div class="modal-header">
+          <h2 class="modal-title h6" id="routineModalTitle">Edit routine</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="routineEditId">
+          <div class="mb-2">
+            <label class="form-label small mb-1" for="routineEditName">Name</label>
+            <input type="text" id="routineEditName" class="form-control form-control-sm">
+          </div>
+          <div class="mb-3">
+            <label class="form-label small mb-1" for="routineEditNotes">Notes</label>
+            <input type="text" id="routineEditNotes" class="form-control form-control-sm">
+          </div>
+          <p class="form-label small mb-1" id="routineItemsLabel">Exercises in the order performed: sets × reps @ weight. Leave the weight blank to use last time's.</p>
+          <div id="routineItems" class="mb-2" role="list" aria-labelledby="routineItemsLabel"></div>
+          <div class="input-group input-group-sm">
+            <label for="routineAddExercise" class="visually-hidden">Exercise to add</label>
+            <select id="routineAddExercise" class="form-select"></select>
+            <button type="button" class="btn btn-outline-primary" onclick="routineItemAdd()"><i class="bi bi-plus" aria-hidden="true"></i> Add exercise</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <span id="routineModalStatus" class="small text-danger me-auto" role="alert"></span>
+          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="routineSave()">Save</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Exercises, one collapsible panel per group ───────────────────────── -->
+  <section aria-labelledby="exercisesHeading" class="mb-4">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+      <h2 class="section-heading" id="exercisesHeading"><i class="bi bi-collection me-2" aria-hidden="true"></i>Exercises by group</h2>
+      <div class="d-flex gap-2">
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="libraryToggleAll(true)">Expand all</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="libraryToggleAll(false)">Collapse all</button>
+      </div>
+    </div>
+
+    {{ range $i, $grp := .GroupMap }}
+    <details class="panel mb-3 library-group" id="grp-{{ $i }}" data-group="{{ $grp }}">
+      <summary class="panel-header">
+        <span class="d-flex align-items-center gap-2">
+          <i class="bi bi-chevron-right chev" aria-hidden="true"></i>
+          <h3 class="h6 mb-0 fw-semibold">{{ if $grp }}{{ $grp }}{{ else }}(no group){{ end }}</h3>
+        </span>
+        <span class="count small" data-count-for="grp-{{ $i }}"></span>
+      </summary>
+      <div class="list-group list-group-flush">
+        {{ range $.ExData.Exs }}
+        {{ if eq .Group $grp }}
+        <div class="list-group-item d-flex align-items-center gap-2 library-item" data-name="{{ .Name }}">
+          <span class="swatch" style="background:{{ .Color }};" aria-hidden="true"></span>
+          <span class="flex-grow-1 library-name">{{ .Name }}</span>
+          {{ if .Bodyweight }}<span class="badge text-bg-secondary" title="Bodyweight exercise">BW<span class="visually-hidden"> (bodyweight)</span></span>{{ end }}
+          {{ if .Voltra }}<span class="badge text-bg-info" title="Uses Voltra trainer">Voltra</span>{{ end }}
+          <a href="/exercise/?id={{ .ID }}" class="btn btn-sm btn-outline-secondary btn-icon" title="Edit {{ .Name }}" aria-label="Edit {{ .Name }}">
+            <i class="bi bi-pencil" aria-hidden="true"></i>
+          </a>
+        </div>
+        {{ end }}
+        {{ end }}
+        <div class="list-group-item library-group-empty small text-body-secondary" hidden>No exercises in this group yet.</div>
+        <div class="list-group-item">
+          <a href="/exercise/?id=new&group={{ $grp }}" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-plus me-1" aria-hidden="true"></i>New exercise in {{ if $grp }}{{ $grp }}{{ else }}(no group){{ end }}
+          </a>
+        </div>
+      </div>
+    </details>
+    {{ end }}
+
+    <div id="libraryEmpty" class="empty-state" style="display:none;padding:28px 20px;" role="status">
+      <div class="empty-icon"><i class="bi bi-search" aria-hidden="true"></i></div>
+      <p>No exercises match your filter. Clear it to see every group.</p>
+    </div>
+  </section>
+
+  <!-- ── Group management ─────────────────────────────────────────────────── -->
+  <details class="panel mb-4" id="groupManage">
+    <summary class="panel-header">
+      <span class="d-flex align-items-center gap-2">
+        <i class="bi bi-chevron-right chev" aria-hidden="true"></i>
+        <h2 class="panel-title"><i class="bi bi-diagram-3 me-2" aria-hidden="true"></i>Manage groups</h2>
+      </span>
+      <span class="small text-body-secondary">Groups and their focus muscles</span>
+    </summary>
+    <div class="panel-body">
+      <p class="small text-body-secondary prose-measure">
         Groups organize exercises and set the display order used across the
         picker, this page, and Muscle Balance. Renaming a group cascades to every
         exercise and focus muscle in it. A group can't be deleted while any
@@ -24,177 +154,201 @@
       <ul class="list-group mb-3" id="groupList">
         {{ range .Groups }}
         <li class="list-group-item d-flex align-items-center gap-2" data-group="{{ .Name }}">
-          <span class="flex-grow-1 text-truncate">{{ .Name }}</span>
-          <button type="button" class="btn btn-sm btn-outline-secondary" title="Move up" onclick="groupMove(this,-1)"><i class="bi bi-arrow-up"></i></button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" title="Move down" onclick="groupMove(this,1)"><i class="bi bi-arrow-down"></i></button>
-          <button type="button" class="btn btn-sm btn-outline-secondary" title="Rename" onclick='groupRename("{{ .Name }}")'><i class="bi bi-pencil"></i></button>
-          <button type="button" class="btn btn-sm btn-outline-danger" title="Delete" onclick='groupDelete("{{ .Name }}")'><i class="bi bi-trash"></i></button>
-        </li>
-        {{ end }}
-      </ul>
-      <div class="input-group input-group-sm" style="max-width:360px;">
-        <input type="text" id="newGroupName" class="form-control" placeholder="New group name" autocomplete="off"
-          onkeydown="if(event.key==='Enter'){event.preventDefault();groupAdd();}">
-        <button type="button" class="btn btn-primary" onclick="groupAdd()"><i class="bi bi-plus me-1"></i>Add group</button>
-      </div>
-      <div id="groupStatus" class="small mt-2"></div>
-    </div>
-  </div>
-
-  <!-- ── Routines (workout templates) ─────────────────────────────────────── -->
-  <div class="card mb-4">
-    <div class="card-header d-flex align-items-center justify-content-between">
-      <span class="fw-semibold"><i class="bi bi-list-check me-2"></i>Routines</span>
-    </div>
-    <div class="card-body">
-      <p class="small text-body-secondary">
-        A routine is a reusable template — an ordered list of exercises with target
-        sets and reps. Start one from the workout page to pre-fill the day.
-      </p>
-      <ul class="list-group mb-3" id="routineList">
-        {{ range .Routines }}
-        <li class="list-group-item d-flex align-items-center gap-2" data-id="{{ .ID }}">
-          <span class="flex-grow-1 text-truncate">
-            <span class="fw-semibold">{{ .Name }}</span>
-            <span class="small text-body-tertiary">· {{ len .Items }} sets</span>
+          <span class="flex-grow-1 library-name">{{ .Name }}</span>
+          <span class="library-actions">
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-icon grp-up" aria-label="Move {{ .Name }} up" title="Move up" onclick="groupMove(this,-1)"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-icon grp-down" aria-label="Move {{ .Name }} down" title="Move down" onclick="groupMove(this,1)"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm btn-outline-secondary btn-icon" aria-label="Rename {{ .Name }}" title="Rename" onclick='groupRename("{{ .Name }}")'><i class="bi bi-pencil" aria-hidden="true"></i></button>
+            <button type="button" class="btn btn-sm btn-ghost-danger btn-icon" aria-label="Delete {{ .Name }}" title="Delete" onclick='groupDelete("{{ .Name }}")'><i class="bi bi-trash" aria-hidden="true"></i></button>
           </span>
-          <button type="button" class="btn btn-sm btn-outline-secondary" title="Edit" onclick="routineEdit({{ .ID }})"><i class="bi bi-pencil"></i></button>
-          <button type="button" class="btn btn-sm btn-outline-danger" title="Delete" onclick="routineDelete({{ .ID }})"><i class="bi bi-trash"></i></button>
         </li>
         {{ else }}
-        <li class="list-group-item small text-body-tertiary">No routines yet.</li>
+        <li class="list-group-item small text-body-secondary">No managed groups yet. Add one below.</li>
         {{ end }}
       </ul>
       <div class="input-group input-group-sm" style="max-width:360px;">
-        <input type="text" id="newRoutineName" class="form-control" placeholder="New routine name" autocomplete="off"
-          onkeydown="if(event.key==='Enter'){event.preventDefault();routineAdd();}">
-        <button type="button" class="btn btn-primary" onclick="routineAdd()"><i class="bi bi-plus me-1"></i>Add routine</button>
+        <label for="newGroupName" class="visually-hidden">New group name</label>
+        <input type="text" id="newGroupName" class="form-control" placeholder="New group name" autocomplete="off"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();groupAdd();}">
+        <button type="button" class="btn btn-primary" onclick="groupAdd()"><i class="bi bi-plus me-1" aria-hidden="true"></i>Add group</button>
       </div>
-      <div id="routineStatus" class="small mt-2"></div>
-    </div>
-  </div>
+      <div id="groupStatus" class="small mt-2" role="status"></div>
 
-  <!-- Routine editor modal -->
-  <div class="modal fade" id="routineModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-lg">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h6 class="modal-title" id="routineModalTitle">Edit routine</h6>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-        </div>
-        <div class="modal-body">
-          <input type="hidden" id="routineEditId">
-          <div class="mb-2">
-            <label class="form-label small mb-1">Name</label>
-            <input type="text" id="routineEditName" class="form-control form-control-sm">
+      <!-- ── Focus muscles per group (muscles.js) ──────────────────────── -->
+      <section class="mt-4 pt-3 border-top" aria-labelledby="musclesHeading" id="muscleCatalog">
+        <h3 class="section-heading mb-2" id="musclesHeading">Focus muscles</h3>
+        <p class="small text-body-secondary prose-measure">
+          Each group has a set of focus muscles. When editing an exercise you
+          pick its focus from these; workout plans use them to cover every muscle in a group.
+        </p>
+        <div id="muscleGroups"></div>
+
+        <h4 class="h6 mt-3 mb-2">Add a muscle</h4>
+        <div class="row g-2 align-items-end" style="max-width:560px;">
+          <div class="col-sm-5">
+            <label class="form-label small mb-1" for="newMuscleGroup">Group</label>
+            <select id="newMuscleGroup" class="form-select form-select-sm" aria-describedby="newMuscleGroupHelp">
+              {{ range .GroupMap }}<option value="{{ . }}">{{ . }}</option>{{ end }}
+            </select>
           </div>
-          <div class="mb-3">
-            <label class="form-label small mb-1">Notes</label>
-            <input type="text" id="routineEditNotes" class="form-control form-control-sm">
+          <div class="col-sm-5">
+            <label class="form-label small mb-1" for="newMuscleName">Muscle</label>
+            <input id="newMuscleName" class="form-control form-control-sm" placeholder="e.g. Lats" autocomplete="off">
           </div>
-          <label class="form-label small mb-1">Sets — one row per set (add an exercise once for each set you want); order = order performed</label>
-          <div id="routineItems" class="mb-2"></div>
-          <div class="input-group input-group-sm">
-            <select id="routineAddExercise" class="form-select"></select>
-            <button type="button" class="btn btn-outline-primary" onclick="routineItemAdd()"><i class="bi bi-plus"></i> Add exercise</button>
+          <div class="col-sm-2">
+            <button type="button" id="addMuscleBtn" class="btn btn-sm btn-primary w-100">Add</button>
           </div>
         </div>
-        <div class="modal-footer">
-          <span id="routineModalStatus" class="small text-danger me-auto"></span>
-          <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="routineSave()">Save</button>
-        </div>
-      </div>
+        <div class="form-text" id="newMuscleGroupHelp">A new group shows up here once it's added above.</div>
+        <div id="muscleStatus" class="small mt-2" role="status"></div>
+      </section>
     </div>
-  </div>
-
-  {{ range .GroupMap }}
-  {{ $grp := . }}
-  <div class="card mb-3 library-group" data-group="{{ $grp }}">
-    <div class="card-header d-flex align-items-center justify-content-between">
-      <span class="fw-semibold">{{ if $grp }}{{ $grp }}{{ else }}(no group){{ end }}</span>
-      <a href="/exercise/?id=new&group={{ $grp }}" class="btn btn-sm btn-primary rounded-pill px-3">
-        <i class="bi bi-plus me-1"></i>New
-      </a>
-    </div>
-    <div class="list-group list-group-flush">
-      {{ range $.ExData.Exs }}
-      {{ if eq .Group $grp }}
-      <div class="list-group-item d-flex align-items-center gap-2 library-item" data-name="{{ .Name }}">
-        <span style="width:12px;height:12px;border-radius:50%;background:{{ .Color }};flex-shrink:0;"></span>
-        <span class="flex-grow-1 text-truncate">{{ .Name }}</span>
-        {{ if .Bodyweight }}<span class="badge text-bg-secondary" title="Bodyweight exercise">BW</span>{{ end }}
-        {{ if .Voltra }}<span class="badge text-bg-info" title="Uses Voltra trainer">Voltra</span>{{ end }}
-        <a href="/exercise/?id={{ .ID }}" class="btn btn-sm btn-outline-secondary" title="Edit {{ .Name }}" aria-label="Edit {{ .Name }}">
-          <i class="bi bi-pencil"></i>
-        </a>
-      </div>
-      {{ end }}
-      {{ end }}
-    </div>
-  </div>
-  {{ end }}
-
-  <div id="libraryEmpty" class="empty-state" style="display:none;padding:28px 20px;">
-    <div class="empty-icon"><i class="bi bi-search"></i></div>
-    <p>No exercises match your filter.</p>
-  </div>
+  </details>
 
 </div>
 
+<script>window._muscles = {{ .Muscles }};</script>
+<script src="{{ asset "js/dialog.js" }}"></script>
+<script src="{{ asset "js/autosave.js" }}"></script>
+<script src="{{ asset "js/muscles.js" }}"></script>
 <script>
 // ── Routines ─────────────────────────────────────────────────────────────────
 window._routines = {{ .Routines }};
 window._exercises = {{ .ExData.Exs }};
+window._groupOrder = {{ .GroupMap }};
 var _rmodal = null;
 
 function escapeHtml(s) { var d = document.createElement('div'); d.textContent = (s == null ? '' : s); return d.innerHTML; }
+// exerciseOptionsHTML lists exercises the way the Library does: grouped by
+// muscle group (in the Library's group order), sorted by name within each.
 function exerciseOptionsHTML(selectedId) {
-  return (window._exercises || []).map(function(e) {
-    return '<option value="' + e.ID + '"' + (e.ID === selectedId ? ' selected' : '') + '>' + escapeHtml(e.Name) + '</option>';
+  var byGroup = {}, order = [];
+  (window._exercises || []).forEach(function(e) {
+    var g = e.Group || 'Other';
+    if (!byGroup[g]) { byGroup[g] = []; order.push(g); }
+    byGroup[g].push(e);
+  });
+  var groupOrder = (window._groupOrder || []).filter(function(g) { return byGroup[g]; });
+  order.forEach(function(g) { if (groupOrder.indexOf(g) < 0) groupOrder.push(g); });
+  return groupOrder.map(function(g) {
+    var list = byGroup[g].slice().sort(function(a, b) { return a.Name.localeCompare(b.Name); });
+    return '<optgroup label="' + escapeHtml(g) + '">' + list.map(function(e) {
+      return '<option value="' + e.ID + '"' + (e.ID === selectedId ? ' selected' : '') + '>' + escapeHtml(e.Name) + '</option>';
+    }).join('') + '</optgroup>';
   }).join('');
 }
 function routineStatus(msg, isErr) {
   var el = document.getElementById('routineStatus');
   if (el) { el.textContent = msg; el.className = 'small mt-2 ' + (isErr ? 'text-danger' : 'text-success'); }
 }
+// libFailWhy words a failed request for people: a network failure is a
+// TypeError ("Failed to fetch"), anything else already carries our own text.
+// libHttpWhy words a server refusal the way the workout page does.
+function libHttpWhy(status) {
+  if (status === 400 || status === 422) return 'PUMP couldn\'t accept that; check the values and try again.';
+  if (status === 404) return 'It no longer exists; reload the page.';
+  if (status === 409) return 'That name is already taken; try a different one.';
+  if (status >= 500) return 'PUMP had a problem saving it; retry in a moment.';
+  return 'PUMP turned it down (error ' + status + ').';
+}
+function libFailWhy(e, fallback) {
+  if (navigator.onLine === false) return 'You\'re offline. Try again once you\'re back online.';
+  if (!e || e instanceof TypeError) return 'Couldn\'t reach PUMP. Check your connection and try again.';
+  return e.message || fallback || 'Something went wrong. Try again.';
+}
 function routineApi(method, url, body) {
   return fetch(url, {method: method, headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined});
 }
 function routineFind(id) { return (window._routines || []).find(function(r) { return r.ID === id; }); }
 function routineAdd() {
-  var name = document.getElementById('newRoutineName').value.trim();
-  if (!name) return;
+  var nameEl = document.getElementById('newRoutineName');
+  var name = nameEl.value.trim();
+  if (!name) { routineStatus('Give the routine a name.', true); nameEl.focus(); return; }
   routineApi('POST', '/api/routines', {Name: name})
-    .then(function(r) { if (r.ok) { location.reload(); } else { routineStatus('could not add routine', true); } })
-    .catch(function(e) { routineStatus(e.message || 'request failed', true); });
+    .then(function(r) { if (r.ok) { location.reload(); } else { routineStatus('Routine not added. ' + libHttpWhy(r.status), true); } })
+    .catch(function(e) { routineStatus(libFailWhy(e), true); });
 }
 function routineDelete(id) {
-  if (!confirm('Delete this routine?')) return;
-  routineApi('DELETE', '/api/routines/' + id, null)
-    .then(function(r) { if (r.ok) { location.reload(); } else { routineStatus('could not delete', true); } });
+  var r = routineFind(id);
+  var what = r ? '"' + r.Name + '" (' + ((r.Items || []).length) + ' sets)' : 'this routine';
+  pumpConfirm({ title: 'Delete routine ' + what + '?', body: 'Your logged workouts are not affected. This cannot be undone.', confirmLabel: 'Delete routine', danger: true }).then(function(yes) {
+    if (!yes) return;
+    routineApi('DELETE', '/api/routines/' + id, null)
+      .then(function(r) { if (r.ok) { location.reload(); } else { routineStatus('Routine not deleted. ' + libHttpWhy(r.status), true); } })
+      .catch(function() { routineStatus('Could not reach PUMP. Check your connection and try again.', true); });
+  });
+}
+// A routine is stored as one item per set (the workout page adds one row per
+// item). The editor shows consecutive sets of the same exercise, reps and
+// weight as one "sets × reps" row, and expands it again on save.
+function routineGroupItems(items) {
+  var rows = [];
+  (items || []).forEach(function(it) {
+    var w = String(it.TargetWeight || '0');
+    var prev = rows[rows.length - 1];
+    if (prev && prev.ExerciseID === it.ExerciseID && prev.TargetReps === it.TargetReps && prev.TargetWeight === w) {
+      prev.sets++;
+    } else {
+      rows.push({ ExerciseID: it.ExerciseID, TargetReps: it.TargetReps, TargetWeight: w, sets: 1 });
+    }
+  });
+  return rows;
 }
 function routineItemRow(item) {
   var div = document.createElement('div');
   div.className = 'input-group input-group-sm mb-1 routine-item-row';
+  div.setAttribute('role', 'listitem');
+  var w = (item && item.TargetWeight && Number(item.TargetWeight) > 0) ? String(Number(item.TargetWeight)) : '';
   div.innerHTML =
-    '<select class="form-select ri-ex">' + exerciseOptionsHTML(item ? item.ExerciseID : 0) + '</select>' +
-    '<span class="input-group-text">reps</span>' +
-    '<input type="number" min="0" class="form-control ri-reps" style="max-width:64px" value="' + (item ? item.TargetReps : 10) + '">' +
-    '<button type="button" class="btn btn-outline-secondary" title="Up" onclick="routineItemMove(this,-1)"><i class="bi bi-arrow-up"></i></button>' +
-    '<button type="button" class="btn btn-outline-secondary" title="Down" onclick="routineItemMove(this,1)"><i class="bi bi-arrow-down"></i></button>' +
-    '<button type="button" class="btn btn-outline-danger" title="Remove" onclick="this.closest(\'.routine-item-row\').remove()"><i class="bi bi-x-lg"></i></button>';
+    '<select class="form-select ri-ex" aria-label="Exercise">' + exerciseOptionsHTML(item ? item.ExerciseID : 0) + '</select>' +
+    '<input type="number" min="1" max="20" inputmode="numeric" class="form-control ri-sets" aria-label="Sets" value="' + ((item && item.sets) || 1) + '">' +
+    '<span class="input-group-text" aria-hidden="true">×</span>' +
+    '<input type="number" min="0" inputmode="numeric" class="form-control ri-reps" aria-label="Reps per set" value="' + (item ? item.TargetReps : 10) + '">' +
+    '<span class="input-group-text" aria-hidden="true">@</span>' +
+    // Blank weight = use the exercise's usual weight (last time's numbers).
+    '<input type="number" min="0" step="any" inputmode="decimal" class="form-control ri-weight" aria-label="Target weight in pounds (blank uses last time\'s)" placeholder="auto" value="' + w + '">' +
+    '<span class="input-group-text" aria-hidden="true">lb</span>' +
+    '<button type="button" class="btn btn-outline-secondary btn-icon" title="Move up" aria-label="Move exercise up" onclick="routineItemMove(this,-1)"><i class="bi bi-arrow-up" aria-hidden="true"></i></button>' +
+    '<button type="button" class="btn btn-outline-secondary btn-icon" title="Move down" aria-label="Move exercise down" onclick="routineItemMove(this,1)"><i class="bi bi-arrow-down" aria-hidden="true"></i></button>' +
+    '<button type="button" class="btn btn-ghost-danger btn-icon" title="Remove" aria-label="Remove exercise" onclick="routineItemRemove(this)"><i class="bi bi-x-lg" aria-hidden="true"></i></button>';
+  div.querySelector('.ri-ex').addEventListener('change', function() { routineRelabel(div); });
+  routineRelabel(div);
   return div;
+}
+// routineRelabel puts the row's exercise name into each control's label, so
+// "Sets" and "Remove exercise" say which exercise they belong to.
+function routineRelabel(row) {
+  var sel = row.querySelector('.ri-ex');
+  var nm = (sel && sel.selectedOptions[0]) ? sel.selectedOptions[0].text.trim() : 'exercise';
+  var set = function(q, label) { var el = row.querySelector(q); if (el) el.setAttribute('aria-label', label); };
+  set('.ri-sets', 'Sets of ' + nm);
+  set('.ri-reps', 'Reps per set of ' + nm);
+  set('.ri-weight', 'Target weight for ' + nm + ' in pounds (blank uses last time\'s)');
+  set('.btn[title="Move up"]', 'Move ' + nm + ' up');
+  set('.btn[title="Move down"]', 'Move ' + nm + ' down');
+  set('.btn[title="Remove"]', 'Remove ' + nm);
 }
 function routineItemMove(btn, dir) {
   var row = btn.closest('.routine-item-row'), list = document.getElementById('routineItems');
   if (dir < 0) { if (row.previousElementSibling) list.insertBefore(row, row.previousElementSibling); }
   else { if (row.nextElementSibling) list.insertBefore(row.nextElementSibling, row); }
+  // Moving a focused node drops its focus; put it back on the same button.
+  btn.focus();
+}
+// routineItemRemove removes a row and moves focus to the next row's Remove
+// (or the previous one, or the exercise picker), never to <body>.
+function routineItemRemove(btn) {
+  var row = btn.closest('.routine-item-row');
+  var next = row.nextElementSibling || row.previousElementSibling;
+  row.remove();
+  var to = next ? next.querySelector('.btn-ghost-danger') : document.getElementById('routineAddExercise');
+  if (to) to.focus();
 }
 function routineItemAdd() {
   var exId = parseInt(document.getElementById('routineAddExercise').value, 10);
   if (!exId) return;
-  document.getElementById('routineItems').appendChild(routineItemRow({ExerciseID: exId, TargetReps: 10}));
+  document.getElementById('routineItems').appendChild(routineItemRow({ExerciseID: exId, TargetReps: 10, sets: 3}));
+  document.getElementById('routineAddExercise').value = '';
 }
 function routineEdit(id) {
   var r = routineFind(id);
@@ -204,32 +358,126 @@ function routineEdit(id) {
   document.getElementById('routineEditNotes').value = r.Notes || '';
   document.getElementById('routineModalTitle').textContent = 'Edit ' + (r.Name || 'routine');
   document.getElementById('routineModalStatus').textContent = '';
-  document.getElementById('routineAddExercise').innerHTML = exerciseOptionsHTML(0);
+  document.getElementById('routineAddExercise').innerHTML =
+    '<option value="" selected disabled>Choose exercise…</option>' + exerciseOptionsHTML(-1);
   var items = document.getElementById('routineItems');
   items.innerHTML = '';
-  (r.Items || []).forEach(function(it) { items.appendChild(routineItemRow(it)); });
-  if (!_rmodal) _rmodal = new bootstrap.Modal(document.getElementById('routineModal'));
+  routineGroupItems(r.Items).forEach(function(it) { items.appendChild(routineItemRow(it)); });
+  if (!_rmodal) {
+    var modalEl = document.getElementById('routineModal');
+    _rmodal = new bootstrap.Modal(modalEl);
+    // Closing with edits (Cancel, ×, Escape or a stray backdrop tap) asks
+    // before throwing them away.
+    modalEl.addEventListener('hide.bs.modal', function(ev) {
+      if (_rSaving || _rDiscarding || routineSnapshot() === _rSnap) return;
+      ev.preventDefault();
+      // Asked in the editor's own footer (a second modal on top of this one
+      // isn't reliable): stay is the default, Discard is one deliberate tap.
+      var st = document.getElementById('routineModalStatus');
+      st.textContent = 'Your changes aren\'t saved. ';
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn btn-sm btn-link text-danger p-0 align-baseline';
+      b.textContent = 'Discard them';
+      b.onclick = function() {
+        _rDiscarding = true;
+        _rmodal.hide();
+        _rDiscarding = false;
+        st.textContent = '';
+      };
+      st.appendChild(b);
+      b.focus();
+    });
+  }
+  _rSaving = false;
+  _rSnap = routineSnapshot();
   _rmodal.show();
+}
+var _rSnap = '', _rSaving = false, _rDiscarding = false;
+function routineSnapshot() {
+  return JSON.stringify([
+    document.getElementById('routineEditName').value,
+    document.getElementById('routineEditNotes').value,
+    Array.prototype.map.call(document.querySelectorAll('#routineItems .routine-item-row'), function(row) {
+      return row.querySelector('.ri-ex').value + ':' + row.querySelector('.ri-sets').value + 'x' + row.querySelector('.ri-reps').value + '@' + row.querySelector('.ri-weight').value;
+    })
+  ]);
 }
 function routineSave() {
   var id = parseInt(document.getElementById('routineEditId').value, 10);
   var name = document.getElementById('routineEditName').value.trim();
   var notes = document.getElementById('routineEditNotes').value.trim();
   var status = document.getElementById('routineModalStatus');
-  if (!name) { status.textContent = 'name is required'; return; }
-  var items = Array.prototype.map.call(document.querySelectorAll('#routineItems .routine-item-row'), function(row) {
-    return {
-      ExerciseID: parseInt(row.querySelector('.ri-ex').value, 10),
-      TargetReps: parseInt(row.querySelector('.ri-reps').value, 10) || 0
-    };
-  }).filter(function(it) { return it.ExerciseID; });
-  routineApi('PUT', '/api/routines/' + id, {Name: name, Notes: notes}).then(function(r) {
-    if (!r.ok) throw new Error('could not save name');
+  if (!name) { status.textContent = 'Give the routine a name.'; return; }
+  _rSaving = true;
+  var items = [], badSets = null, badReps = null;
+  document.querySelectorAll('#routineItems .routine-item-row').forEach(function(row) {
+    var ex = parseInt(row.querySelector('.ri-ex').value, 10);
+    if (!ex) return;
+    var setsEl = row.querySelector('.ri-sets');
+    var sets = parseInt(setsEl.value, 10);
+    if (!(sets >= 1)) { badSets = badSets || setsEl; return; }
+    // Reps: a whole number of 1 or more (a range like "8-10" or a blank
+    // used to save as 0).
+    var repsEl = row.querySelector('.ri-reps');
+    if (!/^\d+$/.test(String(repsEl.value).trim()) || parseInt(repsEl.value, 10) < 1) { badReps = badReps || repsEl; return; }
+    sets = Math.min(20, sets);
+    for (var i = 0; i < sets; i++) {
+      items.push({
+        ExerciseID: ex,
+        TargetReps: parseInt(row.querySelector('.ri-reps').value, 10) || 0,
+        TargetWeight: String(parseFloat(row.querySelector('.ri-weight').value) || 0)
+      });
+    }
+  });
+  // A blank or zero Sets/Reps field is a mistake to fix, not a silent 1 or 0.
+  if (!badSets && badReps) {
+    _rSaving = false;
+    status.textContent = 'Enter reps as a whole number (1 or more) for each exercise.';
+    badReps.setAttribute('aria-invalid', 'true');
+    badReps.setAttribute('aria-describedby', 'routineModalStatus');
+    badReps.addEventListener('input', function clrR() {
+      badReps.removeAttribute('aria-invalid'); badReps.removeAttribute('aria-describedby');
+      badReps.removeEventListener('input', clrR);
+    });
+    badReps.focus();
+    return;
+  }
+  if (badSets) {
+    _rSaving = false;
+    status.textContent = 'Enter how many sets (1 or more) for each exercise.';
+    badSets.setAttribute('aria-invalid', 'true');
+    badSets.setAttribute('aria-describedby', 'routineModalStatus');
+    // Cleared as soon as the field is corrected.
+    badSets.addEventListener('input', function clr() {
+      badSets.removeAttribute('aria-invalid'); badSets.removeAttribute('aria-describedby');
+      badSets.removeEventListener('input', clr);
+    });
+    badSets.focus();
+    return;
+  }
+  // Only send what changed: the name/notes and the sets are separate
+  // requests, so an untouched name can't be the thing that fails.
+  var r0 = routineFind(id) || {};
+  var metaChanged = name !== (r0.Name || '') || notes !== (r0.Notes || '');
+  var putMeta = metaChanged ? routineApi('PUT', '/api/routines/' + id, {Name: name, Notes: notes}).then(function(r) {
+    if (!r.ok) throw new Error('Routine not saved. ' + libHttpWhy(r.status) + ' Nothing was changed.');
+  }) : Promise.resolve();
+  putMeta.then(function() {
     return routineApi('PUT', '/api/routines/' + id + '/items', {Items: items});
   }).then(function(r) {
-    if (!r.ok) throw new Error('could not save exercises');
+    if (!r.ok) throw new Error((metaChanged ? 'Name saved, but the exercises weren\'t. ' : 'Routine not saved. ') + libHttpWhy(r.status));
     location.reload();
-  }).catch(function(e) { status.textContent = e.message; });
+  }).catch(function(e) {
+    _rSaving = false;
+    status.textContent = libFailWhy(e) + ' ';
+    var rb = document.createElement('button');
+    rb.type = 'button';
+    rb.className = 'btn btn-sm btn-link text-danger p-0 align-baseline';
+    rb.textContent = 'Retry';
+    rb.onclick = function() { status.textContent = ''; routineSave(); };
+    status.appendChild(rb);
+  });
 }
 
 // ── Group management ─────────────────────────────────────────────────────────
@@ -245,11 +493,11 @@ function groupApi(method, url, body) {
   }).then(function(r) {
     if (r.ok) { location.reload(); return; }
     return r.json().catch(function() { return {}; }).then(function(j) {
-      var msg = j.error || ('HTTP ' + r.status);
-      if (j.inUse) { msg += ' — ' + j.inUse + ' exercise(s)/muscle(s) still use it'; }
+      var msg = j.error || ('Group not saved. ' + libHttpWhy(r.status));
+      if (j.inUse) { msg += '. ' + j.inUse + ' exercise(s)/muscle(s) still use it. Move them to another group first.'; }
       groupStatus(msg, true);
     });
-  }).catch(function(e) { groupStatus(e.message || 'request failed', true); });
+  }).catch(function(e) { groupStatus(libFailWhy(e), true); });
 }
 function groupAdd() {
   var input = document.getElementById('newGroupName');
@@ -258,15 +506,17 @@ function groupAdd() {
   groupApi('POST', '/api/groups', {Name: name});
 }
 function groupRename(old) {
-  var nw = prompt('Rename group "' + old + '" to:', old);
-  if (nw === null) return;
-  nw = nw.trim();
-  if (!nw || nw === old) return;
-  groupApi('PUT', '/api/groups', {OldName: old, NewName: nw});
+  pumpPrompt({ title: 'Rename group', label: 'New name for "' + old + '"', value: old, confirmLabel: 'Rename' }).then(function(nw) {
+    if (nw === null) return;
+    nw = nw.trim();
+    if (!nw || nw === old) return;
+    groupApi('PUT', '/api/groups', {OldName: old, NewName: nw});
+  });
 }
 function groupDelete(name) {
-  if (!confirm('Delete group "' + name + '"?\nThis only works if no exercises or muscles use it.')) return;
-  groupApi('DELETE', '/api/groups?name=' + encodeURIComponent(name), null);
+  pumpConfirm({ title: 'Delete group "' + name + '"?', body: 'Only an empty group can be deleted: move its exercises and muscles to another group first.', confirmLabel: 'Delete group', danger: true }).then(function(yes) {
+    if (yes) groupApi('DELETE', '/api/groups?name=' + encodeURIComponent(name), null);
+  });
 }
 function groupMove(btn, dir) {
   var li = btn.closest('li');
@@ -284,25 +534,58 @@ function groupMove(btn, dir) {
   groupApi('POST', '/api/groups/reorder', {Names: names});
 }
 
+function libraryGroups() { return document.querySelectorAll('.library-group'); }
+function libraryToggleAll(open) {
+  libraryGroups().forEach(function(g) { if (g.style.display !== 'none') g.open = open; });
+}
 function filterLibrary() {
   var q = document.getElementById('librarySearch').value.trim().toLowerCase();
   var anyVisible = false;
-  document.querySelectorAll('.library-group').forEach(function(g) {
+  libraryGroups().forEach(function(g) {
     var groupHasMatch = false;
     g.querySelectorAll('.library-item').forEach(function(it) {
       var match = it.getAttribute('data-name').toLowerCase().indexOf(q) !== -1;
       it.style.display = match ? '' : 'none';
       if (match) groupHasMatch = true;
     });
-    // Keep a group card visible when its name matches even with no exercises,
+    // Keep a group visible when its name matches even with no exercises,
     // and always when the filter is empty, so its "New" button stays reachable.
-    var show = (q === '') || groupHasMatch ||
-      (g.getAttribute('data-group').toLowerCase().indexOf(q) !== -1);
+    var nameMatch = g.getAttribute('data-group').toLowerCase().indexOf(q) !== -1;
+    var show = (q === '') || groupHasMatch || nameMatch;
     g.style.display = show ? '' : 'none';
+    // While filtering, expand matches so results are visible without a click.
+    if (q !== '') g.open = show;
     if (show) anyVisible = true;
   });
   document.getElementById('libraryEmpty').style.display = anyVisible ? 'none' : '';
 }
+
+(function initLibrary() {
+  // Per-group exercise counts for the panel headers.
+  libraryGroups().forEach(function(g) {
+    var n = g.querySelectorAll('.library-item').length;
+    document.querySelectorAll('[data-count-for="' + g.id + '"]').forEach(function(el) {
+      el.textContent = n;
+      el.setAttribute('aria-label', n + (n === 1 ? ' exercise' : ' exercises'));
+    });
+    var empty = g.querySelector('.library-group-empty');
+    if (empty) empty.hidden = n > 0;
+  });
+  if (location.hash) { var t = document.querySelector(location.hash); if (t && t.tagName === 'DETAILS') t.open = true; }
+  // Reorder buttons at the ends of the list do nothing, so say so.
+  var rows = document.querySelectorAll('#groupList li[data-group]');
+  if (rows.length) {
+    var up = rows[0].querySelector('.grp-up'), dn = rows[rows.length - 1].querySelector('.grp-down');
+    if (up) up.disabled = true;
+    if (dn) dn.disabled = true;
+  }
+  // Group edits reload the page; keep the manage panel open across that.
+  var gm = document.getElementById('groupManage');
+  try { if (sessionStorage.getItem('pump.library.groupManage') === '1') gm.open = true; } catch (e) {}
+  gm.addEventListener('toggle', function() {
+    try { sessionStorage.setItem('pump.library.groupManage', gm.open ? '1' : '0'); } catch (e) {}
+  });
+})();
 </script>
 {{ template "footer.html" }}
 {{ end }}

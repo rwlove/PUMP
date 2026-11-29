@@ -265,16 +265,16 @@ func TestIndexTemplateRendersQueue(t *testing.T) {
 	// Queue data serializes into window._queue (html/template JSON-encodes in a
 	// script context); the actions + plan-header container are present.
 	for _, want := range []string{"window._queue", "Lat Pulldown", "grip-offload",
-		"Chest-Supported Row", "Legs", "planHeader", "Mark complete", "Session feedback"} {
+		"Chest-Supported Row", "Legs", "planHeader", "Mark complete", "Rate session"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("queued render missing %q", want)
 		}
 	}
-	if !strings.Contains(out, "Start routine") {
-		t.Error("queued render should still show the Start routine picker")
+	if !strings.Contains(out, "Pre-fill today from one of your saved routines") {
+		t.Error("queued render should still show the Routines picker")
 	}
-	if !strings.Contains(out, "Arnold&#39;s Routine") && !strings.Contains(out, "Arnold's Routine") {
-		t.Error("queued render should show the Arnold's Routine button")
+	if !strings.Contains(out, `id="queueLoadBtn"`) {
+		t.Error("queued render should show the Start plan button")
 	}
 
 	var buf2 bytes.Buffer
@@ -282,10 +282,10 @@ func TestIndexTemplateRendersQueue(t *testing.T) {
 		t.Fatalf("execute index.html (freestyle): %v", err)
 	}
 	free := buf2.String()
-	if !strings.Contains(free, "Start routine") {
-		t.Error("freestyle render should show the Start routine picker")
+	if !strings.Contains(free, "Pre-fill today from one of your saved routines") {
+		t.Error("freestyle render should show the Routines picker")
 	}
-	if strings.Contains(free, "Arnold's Routine") || strings.Contains(free, "Arnold&#39;s Routine") {
-		t.Error("freestyle render should not show the Arnold's Routine button")
+	if strings.Contains(free, `id="queueLoadBtn"`) {
+		t.Error("freestyle render should not show the Start plan button")
 	}
 }

@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/rwlove/PUMP/internal/conf"
 	"github.com/rwlove/PUMP/internal/models"
@@ -55,6 +57,13 @@ func exerciseHandler(c *gin.Context) {
 				break
 			}
 		}
+		// A stale link (the exercise was deleted or merged) must not quietly
+		// turn into a blank "New exercise" form: send it to the Library,
+		// which says so.
+		if guiData.OneEx.ID == 0 {
+			c.Redirect(http.StatusFound, "/library/?gone=1")
+			return
+		}
 	case ok && idStr == "new":
 		// Creating a new exercise. The group is chosen on the workout page and
 		// carried here as ?group=, so the form shows it read-only rather than
@@ -89,8 +98,22 @@ func exerciseHandler(c *gin.Context) {
 	c.HTML(http.StatusOK, "exercise.html", guiData)
 }
 
+// saveExerciseHandler upserts an exercise from the edit form. A plain form
+// post (creating a new exercise, or no JavaScript) redirects to the Library.
+// The edit page autosaves each change with fetch and Accept: application/json:
+// that path answers 200 with the saved exercise's id and color, or an error
+// status with a plain-language "error" text the page shows beside the field,
+// and it never re-creates an exercise that no longer exists.
 func saveExerciseHandler(c *gin.Context) {
 	var oneEx models.Exercise
+	asJSON := wantsJSON(c)
+	fail := func(code int, msg string) {
+		if asJSON {
+			c.JSON(code, gin.H{"error": msg})
+			return
+		}
+		c.Status(code)
+	}
 
 	oneEx.Group = c.PostForm("group")
 	oneEx.Place = c.PostForm("place")
@@ -103,18 +126,36 @@ func saveExerciseHandler(c *gin.Context) {
 
 	var ok bool
 	if oneEx.ID, ok = formInt(c.PostForm("id")); !ok {
-		c.Status(http.StatusBadRequest)
+		fail(http.StatusBadRequest, "That exercise id isn't valid; reload the page.")
 		return
 	}
 	if oneEx.Weight, ok = formDecimal(c.PostForm("weight")); !ok {
-		c.Status(http.StatusBadRequest)
+		fail(http.StatusBadRequest, "Default weight must be a number.")
 		return
 	}
 	if oneEx.Reps, ok = formInt(c.PostForm("reps")); !ok {
-		c.Status(http.StatusBadRequest)
+		fail(http.StatusBadRequest, "Default reps must be a whole number.")
+		return
+	}
+	if asJSON && strings.TrimSpace(oneEx.Name) == "" {
+		fail(http.StatusBadRequest, "The exercise needs a name.")
 		return
 	}
 
+	// Moving an exercise to another group moves its colour into that group's
+	// band too, so it still reads as part of its (new) group.
+	groupChanged := false
+	if oneEx.ID != 0 && oneEx.Group != "" {
+		if exs, err := dataStore.SelectEx(c.Request.Context()); err == nil {
+			for _, e := range exs {
+				if e.ID == oneEx.ID && e.Group != oneEx.Group {
+					groupChanged = true
+					oneEx.Color = nextExerciseColor(oneEx.Group, exercisesInGroup(exs, oneEx.Group))
+					break
+				}
+			}
+		}
+	}
 	// Auto-assign a color if none was provided: a shade from this exercise's
 	// muscle-group band, so it reads as part of the group on the workout page.
 	if oneEx.Color == "" {
@@ -138,6 +179,7 @@ func saveExerciseHandler(c *gin.Context) {
 	}
 	seen := map[int]bool{}
 	var fms []models.FocusMuscle
+	var demoted []int
 	oneEx.Focus = ""
 	for _, idStr := range c.PostFormArray("primary") {
 		id, valid := formInt(idStr)
@@ -145,8 +187,17 @@ func saveExerciseHandler(c *gin.Context) {
 			continue
 		}
 		m, known := muscleByID[id]
-		if !known || m.Group != oneEx.Group {
-			continue // a primary must belong to the exercise's own group
+		if !known {
+			continue
+		}
+		if m.Group != oneEx.Group {
+			// A primary must belong to the exercise's own group. When the
+			// group was just changed, the old group's primaries stay as
+			// secondary focus rather than vanishing.
+			if groupChanged {
+				demoted = append(demoted, id)
+			}
+			continue
 		}
 		seen[id] = true
 		fms = append(fms, models.FocusMuscle{MuscleID: id, Primary: true})
@@ -165,6 +216,12 @@ func saveExerciseHandler(c *gin.Context) {
 		seen[id] = true
 		fms = append(fms, models.FocusMuscle{MuscleID: id, Primary: false})
 	}
+	for _, id := range demoted {
+		if !seen[id] {
+			seen[id] = true
+			fms = append(fms, models.FocusMuscle{MuscleID: id, Primary: false})
+		}
+	}
 
 	// Upsert the exercise, then replace its focus-muscle set. The junction needs
 	// the row's id, which for a new exercise only exists after the insert.
@@ -173,18 +230,23 @@ func saveExerciseHandler(c *gin.Context) {
 		found, err := dataStore.UpdateEx(c.Request.Context(), oneEx)
 		if err != nil {
 			slog.Error("saveExerciseHandler: UpdateEx failed", slog.Any("error", err))
-			c.Status(http.StatusInternalServerError)
+			fail(http.StatusInternalServerError, "PUMP couldn't store the change; retry in a moment.")
 			return
 		}
 		if found {
 			exID = oneEx.ID
+		} else if asJSON {
+			// Autosave of an exercise deleted elsewhere: say so rather than
+			// silently re-creating it under a new id.
+			fail(http.StatusNotFound, "This exercise no longer exists; it may have been deleted. Go back to the Library.")
+			return
 		}
 	}
 	if exID == 0 {
 		newID, err := dataStore.InsertEx(c.Request.Context(), oneEx)
 		if err != nil {
 			slog.Error("saveExerciseHandler: InsertEx failed", slog.Any("error", err))
-			c.Status(http.StatusInternalServerError)
+			fail(http.StatusInternalServerError, "PUMP couldn't create the exercise; retry in a moment.")
 			return
 		}
 		exID = newID
@@ -193,10 +255,14 @@ func saveExerciseHandler(c *gin.Context) {
 	if err := dataStore.ReplaceExerciseMuscles(c.Request.Context(), exID, fms); err != nil {
 		slog.Error("saveExerciseHandler: ReplaceExerciseMuscles failed",
 			slog.Int("id", exID), slog.Any("error", err))
-		c.Status(http.StatusInternalServerError)
+		fail(http.StatusInternalServerError, "PUMP saved the exercise but not its focus muscles; retry in a moment.")
 		return
 	}
 
+	if asJSON {
+		c.JSON(http.StatusOK, gin.H{"id": exID, "color": oneEx.Color, "name": oneEx.Name})
+		return
+	}
 	c.Redirect(http.StatusFound, "/library/")
 }
 
@@ -359,11 +425,26 @@ func deleteExerciseHandler(c *gin.Context) {
 	}
 
 	if err := dataStore.DeleteEx(c.Request.Context(), id); err != nil {
+		// Logged sets reference the exercise (sets.exercise_id has no ON
+		// DELETE), so the database refuses — by design: history is never
+		// dropped with a catalog entry. Send the user back to the exercise
+		// with an explanation instead of a bare 500.
+		if isForeignKeyViolation(err) {
+			c.Redirect(http.StatusFound, fmt.Sprintf("/exercise/?id=%d&delete=in-use", id))
+			return
+		}
 		slog.Error("deleteExerciseHandler: DeleteEx failed",
 			slog.Int("id", id), slog.Any("error", err))
 		c.Status(http.StatusInternalServerError)
 		return
 	}
 
-	c.Redirect(http.StatusFound, "/")
+	c.Redirect(http.StatusFound, "/library/")
+}
+
+// isForeignKeyViolation reports whether err is Postgres refusing a delete
+// because other rows still reference the target (SQLSTATE 23503).
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }

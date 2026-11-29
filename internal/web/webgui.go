@@ -24,12 +24,18 @@ func RegisterRoutes(r *gin.Engine, s *store.PostgresStore) {
 	templ := template.New("").Funcs(templateFuncs())
 	templ = template.Must(templ.ParseFS(templFS, "templates/*"))
 	r.SetHTMLTemplate(templ)
-	r.StaticFS("/fs/", http.FS(pubFS))
+	// Embedded static assets, with content-hash ETags and gzip (assets.go).
+	r.GET("/fs/*path", assetHandler)
+	r.HEAD("/fs/*path", assetHandler)
 
 	// Serve the app service worker from the root so its default scope is "/".
 	// A worker under /fs/ could only control /fs/, so it must live at the root
 	// to make PUMP installable as a PWA over the whole app.
 	r.GET("/sw.js", serviceWorkerHandler)
+	// The wall kiosk's own worker, served under /wall/ so it may claim that
+	// scope; registered from /fs/public/ the browser capped it at /fs/public/
+	// and refused the registration, leaving the kiosk with no offline fallback.
+	r.GET("/wall/sw.js", wallServiceWorkerHandler)
 
 	// Serve the web app manifest from the root with no-cache. The /fs static
 	// server sets no cache headers, so browsers heuristically cache the manifest
@@ -38,14 +44,14 @@ func RegisterRoutes(r *gin.Engine, s *store.PostgresStore) {
 	// the manifest always revalidate so icon updates reach installed PWAs.
 	r.GET("/manifest.json", manifestHandler)
 
-	r.GET("/", indexHandler)
-	r.GET("/admin/", adminHandler)
-	r.GET("/config/", configHandler)
-	r.GET("/exercise/", exerciseHandler)
-	r.GET("/stats/", statsHandler)
-	r.GET("/library/", libraryHandler)
-	r.GET("/health/", healthHandler)
-	r.GET("/wall/", wallHandler)
+	r.GET("/", gzipPage, indexHandler)
+	r.GET("/admin/", gzipPage, adminHandler)
+	r.GET("/config/", gzipPage, configHandler)
+	r.GET("/exercise/", gzipPage, exerciseHandler)
+	r.GET("/stats/", gzipPage, statsHandler)
+	r.GET("/library/", gzipPage, libraryHandler)
+	r.GET("/health/", gzipPage, healthHandler)
+	r.GET("/wall/", gzipPage, wallHandler)
 
 	// Browser-facing proxy to pump-cv for the admin panel's live data.
 	r.Any("/api/cv/*path", pumpCVProxyHandler)
@@ -71,6 +77,7 @@ func RegisterRoutes(r *gin.Engine, s *store.PostgresStore) {
 // can validate the templates against the exact same funcs the app uses.
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
+		"asset": assetURL,
 		"json": func(v interface{}) template.JS {
 			j, _ := json.Marshal(v)
 			return template.JS(j)
@@ -115,8 +122,13 @@ func templateFuncs() template.FuncMap {
 
 // serviceWorkerHandler serves the app service worker at the root path so its
 // default scope is "/". no-cache lets worker updates propagate promptly.
-func serviceWorkerHandler(c *gin.Context) {
-	data, err := pubFS.ReadFile("public/sw.js")
+func serviceWorkerHandler(c *gin.Context) { serveWorker(c, "public/sw.js") }
+
+// wallServiceWorkerHandler serves the kiosk worker at /wall/sw.js (scope /wall/).
+func wallServiceWorkerHandler(c *gin.Context) { serveWorker(c, "public/wall-sw.js") }
+
+func serveWorker(c *gin.Context, name string) {
+	data, err := pubFS.ReadFile(name)
 	if err != nil {
 		c.Status(http.StatusNotFound)
 		return

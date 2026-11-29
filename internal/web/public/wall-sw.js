@@ -19,11 +19,14 @@
 // v5: wall.css/wall.js changed (calibration overlay no longer paints over the
 // navbar; navbar height measured into --wall-navbar-h) — flush the v4 precache
 // so the cache-first /fs/ handler stops serving the old shell assets.
-const CACHE_NAME = "pump-wall-v5";
+// v6: the worker moved to /wall/sw.js, wall.js/wall.css gained the "Next up"
+// panel, and dialog.js joined the shell.
+const CACHE_NAME = "pump-wall-v6";
 const SHELL = [
   "/wall/",
   "/fs/public/css/wall.css",
   "/fs/public/js/wall.js",
+  "/fs/public/js/dialog.js",
   "/fs/public/favicon.svg",
 ];
 
@@ -92,11 +95,26 @@ self.addEventListener("fetch", (event) => {
       const fetchPromise = fetch(req).then((resp) => {
         if (resp && resp.ok) {
           const copy = resp.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy).then(() => pruneOldVersions(c, req)))
+            .catch(() => {});
         }
         return resp;
-      }).catch(() => hit);
+        // Offline with no exact hit: pages link assets with a ?v= content
+        // hash, so fall back to the precached bare-path copy of the file.
+      }).catch(() => hit || caches.match(req, { ignoreSearch: true }));
       return hit || fetchPromise;
     })
   );
 });
+
+// pruneOldVersions drops cached copies of the same file under other ?v=
+// content hashes once a new version is stored, so a kiosk that stays up for
+// months keeps one copy per asset instead of one per release.
+function pruneOldVersions(cache, req) {
+  const url = new URL(req.url);
+  if (!url.searchParams.has("v")) return Promise.resolve();
+  return cache.keys().then((keys) => Promise.all(keys.map((k) => {
+    const ku = new URL(k.url);
+    return (ku.pathname === url.pathname && ku.search !== url.search) ? cache.delete(k) : null;
+  })));
+}

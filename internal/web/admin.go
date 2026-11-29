@@ -9,9 +9,9 @@ import (
 	"github.com/rwlove/PUMP/internal/models"
 )
 
-// adminHandler renders the CV tuning + debugging admin panel. Standalone
-// page (no shared header) — designed for the touchscreen kiosk in
-// landscape, but also usable from a desktop browser. All the live data
+// adminHandler renders the CV tuning + debugging admin panel inside the
+// shared app shell (navbar + theme), so it reads as part of the app on a
+// phone, the gym tablet, or a desktop browser. All the live data
 // it shows comes from pump-cv via PUMP_CV_URL; if pump-cv is down the
 // page degrades gracefully (each tab shows its own "unavailable" state).
 func adminHandler(c *gin.Context) {

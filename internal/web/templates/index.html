@@ -1,68 +1,63 @@
 {{ define "index.html" }}
 {{ template "page-head" . }}
-    <link rel="stylesheet" type="text/css" href="/fs/public/css/index.css">
+    <link rel="stylesheet" type="text/css" href="{{ asset "css/index.css" }}">
 {{ template "page-body" . }}
-<script src="/fs/public/js/index.js"></script>
-<script src="/fs/public/js/voltra.js"></script>
+<script src="{{ asset "js/dialog.js" }}"></script>
+<script src="{{ asset "js/index.js" }}"></script>
+<script src="{{ asset "js/voltra.js" }}"></script>
 
-<!-- ── Exercise Detail Modals ────────────────────────────────────────────── -->
-{{ range .ExData.Exs }}
-<div class="modal fade" id="modal{{ .ID }}" tabindex="-1" aria-hidden="true">
+<!-- ── Exercise detail modal (one, filled on demand by showExerciseDetails) ── -->
+<div class="modal fade" id="exModal" tabindex="-1" aria-hidden="true" aria-labelledby="exModalTitle">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content rounded-4 border-0 shadow">
       <div class="modal-header border-0 pb-0">
         <div class="d-flex align-items-center gap-2">
-          <div style="width:14px;height:14px;border-radius:50%;background:{{ .Color }};flex-shrink:0;"></div>
-          <h6 class="modal-title fw-bold mb-0">{{ .Name }}</h6>
+          <span class="ex-color-dot" id="exModalDot" aria-hidden="true"></span>
+          <h2 class="modal-title fs-6 fw-bold mb-0" id="exModalTitle"></h2>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body pt-2">
-        {{ if .Image }}
-        <img src="{{ .Image }}" class="w-100 rounded-3 mb-3" style="max-height:200px;object-fit:cover;" alt="{{ .Name }}">
-        {{ end }}
-        {{ if .Descr }}
-        <p class="text-body-secondary small mb-3" style="white-space:pre-line;">{{ .Descr }}</p>
-        {{ end }}
+        <div id="exModalMedia"></div>
+        <p id="exModalDescr" class="text-body-secondary small mb-3" style="white-space:pre-line;" hidden></p>
         <div class="d-flex gap-2">
           <div class="flex-fill text-center p-2 rounded-3 bg-body-secondary">
-            <div class="fw-bold">{{ .Weight }}</div>
-            <div class="text-body-secondary" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.05em;">Weight</div>
+            <div class="fw-bold" id="exModalWeight"></div>
+            <div class="stat-label mb-0" id="exModalWeightLabel">Last time</div>
           </div>
           <div class="flex-fill text-center p-2 rounded-3 bg-body-secondary">
-            <div class="fw-bold">{{ .Reps }}</div>
-            <div class="text-body-secondary" style="font-size:0.72rem;text-transform:uppercase;letter-spacing:.05em;">Reps</div>
+            <div class="fw-bold" id="exModalReps"></div>
+            <div class="stat-label mb-0" id="exModalRepsLabel">Best, last 30 days</div>
           </div>
         </div>
       </div>
       <div class="modal-footer border-0 pt-0">
-        <button type="button" class="btn btn-sm btn-primary rounded-3" data-bs-dismiss="modal"
-          onclick='addExercise("{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}", true)'>
-          <i class="bi bi-plus me-1"></i>Add to today
+        <a class="btn btn-sm btn-outline-secondary rounded-3" id="exModalEdit" href="#">Edit in Library</a>
+        <button type="button" class="btn btn-sm btn-primary rounded-3" data-bs-dismiss="modal" id="exModalAdd">
+          <i class="bi bi-plus me-1" aria-hidden="true"></i>Add to today
         </button>
       </div>
     </div>
   </div>
 </div>
-{{ end }}
 
 <!-- ── Log Weight Modal ───────────────────────────────────────────────────── -->
-<div class="modal fade" id="logWeightModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="logWeightModal" tabindex="-1" aria-hidden="true" aria-labelledby="logWeightTitle">
   <div class="modal-dialog modal-dialog-centered modal-sm">
     <div class="modal-content rounded-4 border-0 shadow">
       <div class="modal-header border-0 pb-0">
-        <h6 class="modal-title fw-bold"><i class="bi bi-speedometer2 me-2"></i>Log Body Weight</h6>
+        <h2 class="modal-title fs-6 fw-bold" id="logWeightTitle"><i class="bi bi-speedometer2 me-2" aria-hidden="true"></i>Log body weight</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
         <form action="/weight/" method="post" class="d-flex flex-column gap-3" id="logWeightForm">
           <div>
-            <label class="form-label small text-body-secondary mb-1">Date</label>
+            <label class="form-label small text-body-secondary mb-1" for="logWeightDate">Date</label>
             <input name="date" type="date" class="form-control rounded-3" id="logWeightDate">
           </div>
           <div>
-            <label class="form-label small text-body-secondary mb-1">Weight (lbs)</label>
-            <input name="weight" type="number" step="0.1" min="1" inputmode="decimal" class="form-control rounded-3"
+            <label class="form-label small text-body-secondary mb-1" for="logWeightValue">Weight (lb)</label>
+            <input name="weight" id="logWeightValue" type="number" step="0.1" min="1" inputmode="decimal" class="form-control rounded-3"
               placeholder="e.g. 185.5" required>
           </div>
           <button type="submit" class="btn btn-primary rounded-3">
@@ -75,28 +70,28 @@
 </div>
 
 <!-- ── Session Feedback Modal ───────────────────────────────────────────── -->
-<div class="modal fade" id="feedbackModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="feedbackModal" tabindex="-1" aria-hidden="true" aria-labelledby="feedbackTitle">
   <div class="modal-dialog modal-dialog-centered modal-sm">
     <div class="modal-content rounded-4 border-0 shadow">
       <div class="modal-header border-0 pb-0">
-        <h6 class="modal-title fw-bold"><i class="bi bi-clipboard-heart me-2"></i>Session feedback</h6>
+        <h2 class="modal-title fs-6 fw-bold" id="feedbackTitle"><i class="bi bi-clipboard-heart me-2" aria-hidden="true"></i>Rate session</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
         <form action="/feedback/" method="post" class="d-flex flex-column gap-3" id="feedbackForm">
           <div>
-            <label class="form-label small text-body-secondary mb-1">Today's session RPE (6–10)</label>
-            <input name="rpe" type="number" step="0.5" min="6" max="10" class="form-control rounded-3"
-              placeholder="how hard — blank to skip">
+            <label class="form-label small text-body-secondary mb-1" for="feedbackRpe">Today's session RPE (6–10)</label>
+            <input name="rpe" id="feedbackRpe" type="number" step="0.5" min="6" max="10" class="form-control rounded-3"
+              placeholder="How hard? Leave blank to skip">
             <input name="rpe_date" type="hidden" id="feedbackRpeDate">
           </div>
           <div>
-            <label class="form-label small text-body-secondary mb-1">Yesterday's soreness / irritation (0–3)</label>
-            <input name="soreness" type="number" step="1" min="0" max="3" class="form-control rounded-3"
-              placeholder="0 none … 3 marked — blank to skip">
+            <label class="form-label small text-body-secondary mb-1" for="feedbackSoreness">Yesterday's soreness / irritation (0–3)</label>
+            <input name="soreness" id="feedbackSoreness" type="number" step="1" min="0" max="3" class="form-control rounded-3"
+              placeholder="0 none to 3 marked. Leave blank to skip">
             <input name="soreness_date" type="hidden" id="feedbackSoreDate">
           </div>
-          <p class="small text-body-tertiary mb-0">Next-day rating is about <em>yesterday's</em> session — soreness often shows up a day later.</p>
+          <p class="small text-body-tertiary mb-0">Next-day rating is about <em>yesterday's</em> session, since soreness often shows up a day later.</p>
           <button type="submit" class="btn btn-primary rounded-3"><i class="bi bi-check-lg me-1"></i>Save</button>
         </form>
       </div>
@@ -107,58 +102,75 @@
 <!-- ── Sticky Date Navigation Bar ───────────────────────────────────────── -->
 <div class="date-nav-bar">
   <div class="container-xl">
-    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+    <h1 class="visually-hidden">Workout log</h1>
+    <div class="date-nav-row">
       <!-- Date navigation -->
-      <div class="d-flex align-items-center gap-2">
-        <button class="nav-day-btn" onclick='moveDayLeftRight(-1, window._allSets)' title="Previous day" aria-label="Previous day">
-          <i class="bi bi-chevron-left"></i>
+      <div class="date-nav-group" role="group" aria-label="Day">
+        <button class="nav-day-btn" onclick='moveDayLeftRight(-1, window._allSets)' title="Previous day (←)" aria-label="Previous day">
+          <i class="bi bi-chevron-left" aria-hidden="true"></i>
         </button>
         <button class="today-chip date-display-btn" id="dateDisplayBtn"
           onclick="document.getElementById('realDate').showPicker()" title="Pick a date" aria-label="Pick a date"></button>
-        <input type="date" id="realDate" style="position:absolute;opacity:0;pointer-events:none;width:0;height:0;"
+        <input type="date" id="realDate" tabindex="-1" aria-hidden="true"
+          style="position:absolute;opacity:0;pointer-events:none;width:0;height:0;"
           onchange='navigateToDate(this.value)'>
-        <button class="nav-day-btn" onclick='moveDayLeftRight(1, window._allSets)' title="Next day" aria-label="Next day">
-          <i class="bi bi-chevron-right"></i>
+        <button class="nav-day-btn" onclick='moveDayLeftRight(1, window._allSets)' title="Next day (→)" aria-label="Next day">
+          <i class="bi bi-chevron-right" aria-hidden="true"></i>
         </button>
-        <button class="today-chip" onclick="goToToday()">Today</button>
+        <button class="today-chip" id="todayBtn" onclick="goToToday()" title="Jump to today">Today</button>
+        <button type="button" class="bar-save-error" id="barSaveError" hidden onclick="showSaveFailure()">
+          <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i><span class="bar-save-error-text">Not saved</span>
+        </button>
       </div>
-      <!-- Right-side actions -->
-      <div class="d-flex align-items-center gap-2">
-        {{/* Start routine: pre-fill today from a saved routine. Always available. */}}
+      <!-- Right-side actions. On a phone the two logging shortcuts fold into
+           a "More" menu so the bar stays two tidy rows with nothing clipped. -->
+      <div class="date-nav-actions">
+        {{/* Routines: pre-fill today from a saved routine. Always available. */}}
         <div class="dropdown">
-          <button class="btn btn-sm btn-outline-primary rounded-pill px-3 dropdown-toggle" type="button"
-            data-bs-toggle="dropdown" aria-expanded="false" title="Pre-fill today from a routine">
-            <i class="bi bi-list-check me-1"></i>Start routine
+          <button class="btn btn-sm btn-outline-primary px-3 dropdown-toggle text-nowrap" type="button"
+            data-bs-toggle="dropdown" aria-expanded="false" title="Pre-fill today from one of your saved routines">
+            <i class="bi bi-list-check me-1" aria-hidden="true"></i>Routines
           </button>
           <ul class="dropdown-menu" id="routineMenu"></ul>
         </div>
-        {{/* Arnold's Routine: present when the queue has sessions. The button
+        {{/* Start plan: present when the queue has sessions. The button
              loads the cursor (next-up) session into the log; the split caret
              opens a picker to jump to a different day in the rotation. */}}
         {{ if .Queue }}
         <div class="btn-group" id="queueScaffoldGroup">
-          <button class="btn btn-sm btn-primary px-3" type="button"
-            onclick="loadQueueSession(window._activeSessionID)"
+          <button class="btn btn-sm btn-primary px-3 text-nowrap" type="button" id="queueLoadBtn"
+            onclick="if (this.classList.contains('is-loaded-chip')) openQueueMenu(); else if (this.getAttribute('aria-disabled') !== 'true') loadQueueSession(window._activeSessionID)"
             title="Load the next queued workout into the log">
-            <i class="bi bi-clipboard-check me-1"></i>Arnold's Routine
+            <i class="bi bi-clipboard-check me-1" aria-hidden="true"></i><span id="queueLoadLabel">Start plan</span>
           </button>
-          <button class="btn btn-sm btn-primary dropdown-toggle dropdown-toggle-split"
-            type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Pick a different day">
-            <span class="visually-hidden">Pick a different day</span>
+          <button class="btn btn-sm btn-primary dropdown-toggle dropdown-toggle-split" data-bs-reference="parent"
+            type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Choose another session">
+            <span class="visually-hidden">Choose another session</span>
           </button>
           <ul class="dropdown-menu dropdown-menu-end" id="queueMenu"></ul>
         </div>
         {{ end }}
-        <button class="btn btn-sm btn-outline-secondary rounded-pill px-3"
+        <button class="btn btn-sm btn-outline-secondary px-3 d-none d-sm-inline-flex align-items-center"
           data-bs-toggle="modal" data-bs-target="#feedbackModal" onclick="openFeedback()"
           title="Log session RPE and next-day soreness">
-          <i class="bi bi-clipboard-heart me-1"></i>Feedback
+          <i class="bi bi-clipboard-heart me-1" aria-hidden="true"></i>Rate session
         </button>
-        <button class="btn btn-sm btn-outline-secondary rounded-pill px-3"
-          data-bs-toggle="modal" data-bs-target="#logWeightModal"
-          onclick="document.getElementById('logWeightDate').value=document.getElementById('realDate').value">
-          <i class="bi bi-speedometer2 me-1"></i>Log Weight
+        <button class="btn btn-sm btn-outline-secondary px-3 d-none d-sm-inline-flex align-items-center"
+          data-bs-toggle="modal" data-bs-target="#logWeightModal" onclick="openLogWeight()">
+          <i class="bi bi-speedometer2 me-1" aria-hidden="true"></i>Log weight
         </button>
+        <div class="dropdown d-sm-none">
+          <button class="btn btn-sm btn-outline-secondary px-3" type="button"
+            data-bs-toggle="dropdown" aria-expanded="false" aria-label="More actions" title="More actions">
+            <i class="bi bi-three-dots" aria-hidden="true"></i>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end">
+            <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#feedbackModal" onclick="openFeedback()">
+              <i class="bi bi-clipboard-heart me-2" aria-hidden="true"></i>Rate session</button></li>
+            <li><button class="dropdown-item" type="button" data-bs-toggle="modal" data-bs-target="#logWeightModal" onclick="openLogWeight()">
+              <i class="bi bi-speedometer2 me-2" aria-hidden="true"></i>Log body weight</button></li>
+          </ul>
+        </div>
       </div>
     </div>
   </div>
@@ -170,29 +182,77 @@
   {{/* ── Training queue: the next-up session. JS fills #planHeader from
         window._queue and re-renders it when a different day is picked. ── */}}
   {{ if .Queue }}
-  <div class="panel mb-4" id="planHeader"></div>
+  <section class="panel mb-4" id="planHeader" aria-label="Training plan"></section>
   {{ end }}
 
-  <!-- 7-day streak -->
-  <div id="weekStreak" class="mb-4"></div>
-
+  {{/* Order: the day's log comes first (it is what you came to the gym to
+       touch), then the exercise picker, then the 7-day streak: stacked on a
+       phone, log | picker side by side from lg up with the streak below. The
+       markup is in that order and nothing is reordered with CSS, so keyboard
+       and screen-reader order always match what is on screen. */}}
   <div class="row g-4">
 
+    <!-- ── Today's Workout Log ─────────────────────────────────────────── -->
+    <div class="col-12 col-lg-7">
+      <section class="workout-log" aria-labelledby="workoutLogTitle">
+        <div class="workout-log-header">
+          <h2 class="panel-title" id="workoutLogTitle">Today's workout</h2>
+          <span class="save-status" id="saveStatus" role="status" aria-live="polite"></span>
+          <a class="btn btn-sm btn-outline-primary px-3 d-lg-none" href="#exercisePicker"
+            onclick="return jumpToPicker()"><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Add exercise</a>
+        </div>
+        <form action="/set/" method="post" name="sets">
+          <input name="date" type="hidden" id="formDate">
+          <div class="workout-log-body">
+            <div class="alert alert-danger d-flex align-items-center gap-3 save-error-banner" id="saveErrorBanner" role="alert" hidden>
+              <span class="save-error-text flex-grow-1"></span>
+              <button type="button" class="btn btn-sm btn-link entry-error-retry" onclick="retrySave()">Retry</button>
+            </div>
+            <div class="alert alert-warning d-flex align-items-center gap-3 save-error-banner" id="leftUnsaved" role="status" hidden>
+              <span class="left-unsaved-text flex-grow-1"></span>
+              <button type="button" class="btn btn-sm btn-link entry-error-retry left-unsaved-retry" hidden>Retry delete</button>
+              <button type="button" class="btn btn-sm btn-link entry-error-retry left-unsaved-go"></button>
+            </div>
+            <span class="visually-hidden" id="reorderStatus" aria-live="polite"></span>
+            <p class="prefill-hint" id="prefillHint" hidden>
+              <button type="button" class="prefill-hint-close" onclick="dismissPrefillHint()" aria-label="Hide this tip">
+                <i class="bi bi-x" aria-hidden="true"></i>
+              </button>
+              <i class="bi bi-info-circle" aria-hidden="true"></i>
+              Dashed sets are suggestions: adjust, then tap <span class="prefill-hint-check"><i class="bi bi-check-lg" aria-hidden="true"></i><span class="visually-hidden">the check button</span></span> to log.
+              <span class="prefill-hint-rir"><abbr title="reps in reserve">RIR</abbr> = reps you had left.</span>
+              <span class="prefill-hint-voltra" hidden>On Voltra sets, Load also logs the set.</span>
+            </p>
+            <div id="todayEx"></div>
+            <div class="empty-state" id="emptyState">
+              <div class="empty-icon" aria-hidden="true"><i class="bi bi-dumbbell"></i></div>
+              <p class="mb-3">Nothing logged for this day yet.</p>
+              <p class="small empty-plan-hint" id="emptyPlanHint" hidden><span id="emptyPlanLead">Tap <strong id="emptyPlanLabel">Start plan</strong> above for the planned sets, or pick exercises yourself.</span><span id="emptyPlanShort" hidden>You can also pick exercises from the list below.</span></p>
+              <p class="small" id="emptyFreeHint">
+                <span class="d-lg-none">Pick an exercise from the list below, or start a routine.</span>
+                <span class="d-none d-lg-inline">Pick an exercise from the list beside the log, or start a routine.</span>
+              </p>
+            </div>
+          </div>
+        </form>
+      </section>
+    </div>
+
     <!-- ── Exercise Picker ─────────────────────────────────────────────── -->
-    <div class="col-12 col-lg-5">
-      <div class="panel" style="min-height:340px;">
+    <div class="col-12 col-lg-5 picker-col">
+      <section class="panel" id="exercisePicker" aria-labelledby="exercisePickerTitle" style="min-height:340px;">
         <div class="panel-header">
-          <span class="panel-title">Exercises</span>
+          <h2 class="panel-title" id="exercisePickerTitle">Exercises</h2>
           {{/* Creating and editing exercises lives in the Library
                (/library/), not on the logging page. */}}
         </div>
 
         <!-- Step 1: Group chips -->
         <div class="group-selector" id="groupSelector">
-          <div class="group-chips">
+          <div class="group-chips" role="group" aria-label="Exercise groups">
             {{ range .GroupMap }}
-            <button class="group-chip" data-group="{{ . }}"
-              onclick='selectGroup("{{ . }}")'>{{ . }}</button>
+            <button type="button" class="group-chip" data-group="{{ . }}" aria-pressed="false"
+              onclick='chipClick("{{ . }}")'>{{ . }}</button>
             {{ end }}
           </div>
         </div>
@@ -201,13 +261,11 @@
         <div class="exercise-list-area">
           <!-- Group header shown when a group is selected -->
           <div id="groupHeader" class="group-list-header" style="display:none;">
-            <button class="back-btn" onclick="clearGroup()" title="Back to groups" aria-label="Back to groups">
-              <i class="bi bi-arrow-left"></i>
-            </button>
-            <span id="groupHeaderName" class="fw-semibold" style="font-size:0.9rem;"></span>
-            <div class="ms-auto">
-              <input type="text" id="exSearch" class="form-control form-control-sm ex-search-inline"
-                placeholder="Filter…" oninput="filterExercises()" autocomplete="off">
+            {{/* The highlighted chip above already names the group; keep the name for screen readers only. */}}
+            <span id="groupHeaderName" class="visually-hidden"></span>
+            <div class="flex-grow-1">
+              <input type="search" id="exSearch" class="form-control form-control-sm ex-search-inline"
+                placeholder="Filter…" aria-label="Filter exercises" oninput="filterExercises()" autocomplete="off">
             </div>
           </div>
 
@@ -215,19 +273,19 @@
           <div id="exerciseListBody">
             {{ range .ExData.Exs }}
             <div class="exercise-item" data-name="{{ .Name }}" data-group="{{ .Group }}" style="display:none;">
-              <div class="ex-color-dot" style="background-color:{{ .Color }};"></div>
-              <button class="ex-name-btn"
+              <div class="ex-color-dot" style="background-color:{{ .Color }};" aria-hidden="true"></div>
+              <button type="button" class="ex-name-btn"
                 onclick='addExercise("{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}", true)'
-                title="Add to today">{{ .Name }}</button>
+                title="Add {{ .Name }} to today">{{ .Name }}</button>
               <div class="ex-icon-group">
-                <button class="ex-icon-btn" title="Details" aria-label="Details for {{ .Name }}"
-                  data-bs-toggle="modal" data-bs-target="#modal{{ .ID }}">
-                  <i class="bi bi-info-circle"></i>
+                <button type="button" class="ex-icon-btn" title="Details" aria-label="Details for {{ .Name }}"
+                  onclick="showExerciseDetails({{ .ID }})">
+                  <i class="bi bi-info-circle" aria-hidden="true"></i>
                 </button>
-                <button class="ex-icon-btn ex-plus-btn"
+                <button type="button" class="ex-icon-btn ex-plus-btn"
                   onclick='addExercise("{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}", true)'
                   title="Add" aria-label="Add {{ .Name }} to today">
-                  <i class="bi bi-plus-lg"></i>
+                  <i class="bi bi-plus-lg" aria-hidden="true"></i>
                 </button>
               </div>
             </div>
@@ -236,42 +294,36 @@
 
           <!-- Shown when no group selected yet -->
           <div id="noGroupState" class="empty-state" style="padding:28px 20px;">
-            <div class="empty-icon"><i class="bi bi-collection"></i></div>
+            <div class="empty-icon" aria-hidden="true"><i class="bi bi-collection"></i></div>
             <p>Select a group above to browse exercises</p>
           </div>
         </div>
 
-      </div>
-    </div>
-
-    <!-- ── Today's Workout Log ─────────────────────────────────────────── -->
-    <div class="col-12 col-lg-7">
-      <div class="panel">
-        <div class="panel-header">
-          <span class="panel-title">Today's Workout</span>
-          <span class="save-status" id="saveStatus"></span>
-        </div>
-        <form action="/set/" method="post" name="sets">
-          <input name="date" type="hidden" id="formDate">
-          <div class="workout-log-body">
-            <div id="todayEx"></div>
-            <div class="empty-state" id="emptyState">
-              <div class="empty-icon"><i class="bi bi-dumbbell"></i></div>
-              <p>Tap an exercise on the left to add it here</p>
-            </div>
-          </div>
-        </form>
-      </div>
+      </section>
     </div>
 
   </div>
+  <!-- 7-day streak: its own row, so the sticky picker (bounded by the row
+       above) can't slide over it. -->
+  <div class="row g-4 mt-0">
+    <div class="col-12">
+      <div id="weekStreak"></div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Undo for a removed set (see removeEntryWithUndo in index.js). -->
+<div id="undoToast" class="undo-toast" role="status" aria-live="polite" hidden>
+  <span class="undo-toast-text"></span>
+  <button type="button" class="btn btn-sm undo-toast-btn">Undo</button>
 </div>
 
 <script>
   window._allSets    = {{ .ExData.Sets }};
   window._allExs     = {{ .ExData.Exs }};
   window._routines   = {{ .Routines }};
-  // The training queue (null when freestyle). Drives the "Arnold's Routine"
+  // The training queue (null when freestyle). Drives the "Start plan"
   // button, the day picker, and the plan header, which scaffold a session into
   // the log like a routine. _activeSessionID is the session those act on — the
   // cursor (next-up) by default, or the last day picked.
@@ -302,12 +354,44 @@
   }
   // Voltra per-set load controls. Inert unless an exercise carries the Voltra
   // flag, so this costs nothing on a barbell day.
-  // Routines: populate the "Start routine" menu and scaffold the day on pick.
+  // Routines: populate the "Routines" menu and scaffold the day on pick.
   // Scaffolding is just repeated addExercise() calls, so it composes with both
   // the bulk and per-set save paths exactly like manual picks do.
+  // alreadyScaffolded guards a double tap (or a second load) from appending
+  // the same session/routine to the day twice. Keyed per viewed day.
+  function scaffoldKey(kind, id) {
+    var d = (document.getElementById('formDate') || {}).value || window.today || '';
+    return 'pumpScaffold:' + d + ':' + kind + ':' + id;
+  }
+  // scaffoldAllowed resolves true to go ahead: at once for a first load, or
+  // after the athlete confirms adding a second copy (a themed dialog; native
+  // confirm() is suppressed in some installed-PWA shells).
+  // scaffoldSeen: this session or routine was put in the log on this device
+  // and its sets are still on screen. If a failed save lost them on reload,
+  // it counts as not loaded, so Start works again instead of a dead button.
+  function scaffoldSeen(kind, id) {
+    var seen = false;
+    try { seen = window.sessionStorage.getItem(scaffoldKey(kind, id)) === '1'; } catch (_) {}
+    return seen && !!document.querySelector('#todayEx .workout-entry');
+  }
+  function scaffoldAllowed(kind, id, label) {
+    if (!scaffoldSeen(kind, id)) return Promise.resolve(true);
+    return pumpConfirm({
+      title: 'Add ' + label + ' again?',
+      body: label + ' is already in this day\'s log. Adding it again puts a second copy of its sets below.',
+      ok: 'Add again',
+    });
+  }
+  function markScaffolded(kind, id) {
+    try { window.sessionStorage.setItem(scaffoldKey(kind, id), '1'); } catch (_) {}
+  }
   function startRoutine(id) {
     var r = (window._routines || []).find(function(x) { return x.ID === id; });
     if (!r) return;
+    scaffoldAllowed('routine', id, r.Name).then(function(ok) { if (ok) scaffoldRoutine(r); });
+  }
+  function scaffoldRoutine(r) {
+    markScaffolded('routine', r.ID);
     (r.Items || []).forEach(function(it) {
       var ex = (window._allExs || []).find(function(e) { return e.ID === it.ExerciseID; });
       var weight = (it.TargetWeight && Number(it.TargetWeight) > 0) ? it.TargetWeight : (ex ? ex.Weight : 0);
@@ -315,13 +399,14 @@
       var color = it.Color || (ex ? ex.Color : '#2780e3');
       // A routine's own target wins over auto-fill (last time's numbers).
       addExercise(it.ExerciseName, weight, reps, color, true, undefined, {
+        target: it.TargetReps > 0 ? 'Target ' + it.TargetReps + ' reps' : '',
         keepWeight: !!(it.TargetWeight && Number(it.TargetWeight) > 0),
         keepReps: it.TargetReps > 0,
       }); // one set per routine item
     });
   }
   // ── Training queue ───────────────────────────────────────────────────────
-  // The "Arnold's Routine" button loads the cursor (next-up) session; the split
+  // The "Start plan" button loads the cursor (next-up) session; the split
   // picker jumps to any day in the rotation; "Mark complete" advances the
   // cursor to the next day. Scaffolding a session is just repeated
   // addExercise() calls (TargetSets rows per item, pre-filled reps/weight),
@@ -342,13 +427,36 @@
       .map(function(x) { return x.trim(); })
       .filter(function(x) { return x.length; });
     if (!lines.length) return '';
-    return '<ul class="plan-rationale small text-body-tertiary">' +
+    return '<ul class="plan-rationale small text-body-secondary">' +
       lines.map(function(l) { return '<li>' + qEsc(l) + '</li>'; }).join('') +
       '</ul>';
+  }
+  function planDetailsToggled(d) {
+    try { window.localStorage.setItem('pumpPlanOpen', d.open ? '1' : '0'); } catch (_) {}
+  }
+  // planFlagLabel turns a plan flag's machine tag ("ex-swap-2026-11-04") into
+  // the words a lifter reads ("ex swap"): the trailing authoring date and the
+  // separators are bookkeeping, kept only in the badge's title.
+  function planFlagLabel(f) {
+    return String(f || '').trim()
+      .replace(/[-_ ]?\d{4}-\d{2}-\d{2}$/, '')
+      .replace(/[-_]+/g, ' ')
+      .trim();
   }
   function queueSessionById(id) {
     if (!window._queue || !window._queue.Sessions) return null;
     return window._queue.Sessions.find(function(s) { return s.ID === id; });
+  }
+  // planTargetLabel is the per-set prescription shown on each scaffolded row:
+  // "Target 12 lb · 10–14 · RIR 2". Empty when the plan prescribes nothing.
+  function planTargetLabel(it) {
+    var parts = [];
+    if (it.TargetWeight && Number(it.TargetWeight) > 0) parts.push(Number(it.TargetWeight) + ' lb');
+    if (it.TargetRepsLow > 0) {
+      parts.push(it.TargetRepsLow + (it.TargetRepsHigh > it.TargetRepsLow ? '–' + it.TargetRepsHigh : '') + ' reps');
+    }
+    if (!parts.length) return '';
+    return 'Target ' + parts.join(' · ') + (it.TargetRIR != null ? ' · RIR ' + it.TargetRIR : '');
   }
   function loadQueueSession(id) {
     // A completed day is frozen on what was performed — scaffolding the
@@ -361,6 +469,11 @@
     if (completionForDate(viewed)) return;
     var s = queueSessionById(id);
     if (!s || !s.Items) return;
+    scaffoldAllowed('session', id, s.Label || 'This session').then(function(ok) { if (ok) scaffoldSession(s); });
+  }
+  function scaffoldSession(s) {
+    var id = s.ID;
+    markScaffolded('session', id);
     window._activeSessionID = id;
     s.Items.forEach(function(it) {
       var ex = (window._allExs || []).find(function(e) { return e.ID === it.ExerciseID; });
@@ -372,22 +485,123 @@
       // numbers): auto-fill only fills what the plan leaves blank. Before,
       // auto-fill replaced a progression ("12 lb, bumped from 10") with last
       // session's 10 lb, so ✓ (or the Voltra LOAD) used the old weight.
-      var keep = {
+      var meta = {
+        target: planTargetLabel(it),
         keepWeight: !!(it.TargetWeight && Number(it.TargetWeight) > 0),
         keepReps: it.TargetRepsLow > 0,
       };
       for (var i = 0; i < sets; i++) {
-        addExercise(it.ExerciseName, weight, reps, color, true, undefined, keep);
+        addExercise(it.ExerciseName, weight, reps, color, true, undefined, meta);
       }
     });
     renderQueueHeader(id);
+    // On a phone the plan card and tip push set 1 below the fold; bring the
+    // first suggested set up under the date bar.
+    var first = document.querySelector('#todayEx .workout-entry.entry-uncommitted');
+    if (first && window.matchMedia('(max-width: 575.98px)').matches) {
+      var grp = first.closest('.workout-entry-group') || first;
+      var calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      requestAnimationFrame(function() { grp.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' }); });
+    }
   }
   function markCompleteQueue() {
     if (!window._queue || !window._activeSessionID) return;
-    var dateEl = document.getElementById('formDate');
-    var date = (dateEl && dateEl.value) ? dateEl.value : (window.today || '');
+    // Edited suggestions with a blank or invalid number can't be logged as
+    // shown: ask for the number first instead of completing without them.
+    var needNum = Array.prototype.filter.call(
+      document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-touched="true"]'),
+      function(e) { return !e.dataset.setId && newSetProblem(e); });
+    if (needNum.length) {
+      needNum.forEach(function(e) { showEntryHint(e, newSetProblem(e)); });
+      var liveN = document.getElementById('reorderStatus');
+      if (liveN) { liveN.textContent = ''; requestAnimationFrame(function() {
+        liveN.textContent = (needNum.length === 1 ? '1 edited set needs a number' : needNum.length + ' edited sets need a number') + ' before the day can be completed.'; }); }
+      focusMissingNumber(needNum[0]);
+      return;
+    }
+    // Advancing the queue is not undoable from the page, so say exactly what
+    // will happen before doing it.
+    var cur = queueSessionById(window._activeSessionID);
+    var btn = document.getElementById('markCompleteBtn');
+    var next = btn ? btn.getAttribute('data-next') : '';
+    // A Voltra set PUMP is about to take back (Mark complete retries it first)
+    // isn't a logged set.
+    var takingBack = (typeof _failedDeletes === 'object')
+      ? Object.keys(_failedDeletes).filter(function(id) { return _failedDeletes[id].kind === 'load' && rowBySetId(id); }).length : 0;
+    var logged = Math.max(0, loggedSetCount() - takingBack);
+    // Failed ✓s (sets not logged) vs failed edits (logged sets keeping their
+    // saved numbers): different consequences, said differently.
+    var failedRows = document.querySelectorAll('#todayEx .entry-save-failed.entry-uncommitted').length;
+    var failedEdits = Array.prototype.slice.call(document.querySelectorAll('#todayEx .entry-save-failed:not(.entry-uncommitted)'));
+    var editsTxt = failedEdits.map(function(e) {
+      var n = ((e.querySelector('.entry-name') || {}).textContent || 'set').trim();
+      var saved = (window._allSets || []).find(function(x) { return String(x.ID) === String(e.dataset.setId); });
+      return saved ? n + ' at ' + saved.Weight + ' lb × ' + saved.Reps : n;
+    });
+    // Suggestions you changed but didn't ✓ are logged as shown when the day
+    // is completed (otherwise the numbers you typed would be lost); say so.
+    var edited = Array.prototype.filter.call(
+      document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-touched="true"]'),
+      function(e) { return !e.dataset.setId; });
+    var editedTxt = edited.map(function(e) {
+      var n = (e.querySelector('.entry-name') || {}).textContent || 'set';
+      var w = (e.querySelector('input[name="weight"]') || {}).value, r = (e.querySelector('input[name="reps"]') || {}).value;
+      return n.trim() + ' ' + w + ' lb × ' + r;
+    });
+    var label = (cur && cur.Label) || 'this session';
+    // Untouched suggestions are simply not logged; say how many, since
+    // finishing early (training by feel) is normal but should be a choice.
+    var dropped = document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-touched="true"]):not(.entry-save-failed)').length + takingBack;
+    var mcDate = (document.getElementById('formDate') || {}).value || window.today;
+    var mcSession = window._activeSessionID;
+    // Sets you removed whose delete didn't go through (not Voltra take-backs):
+    // they're still logged on this day; Mark complete retries them first.
+    var failedDels = (typeof _failedDeletes === 'object')
+      ? Object.keys(_failedDeletes).filter(function(id) { var f = _failedDeletes[id]; return f.kind !== 'load' && (f.day || mcDate) === mcDate; }).length : 0;
+    pumpConfirm({
+      title: 'Mark ' + label + ' complete?',
+      // One line per fact, no double counting: failed saves are part of
+      // what gets left off.
+      body: (edited.length ? (edited.length === 1 ? 'Your edited suggestion will be logged: ' : edited.length + ' edited suggestions will be logged: ') +
+                editedTxt.join('; ') + '. Cancel to change or remove ' + (edited.length === 1 ? 'it' : 'them') + ' first.\n' : '') +
+        ((dropped + failedRows) ? (dropped + failedRows) + ((dropped + failedRows) === 1 ? ' planned set isn\'t' : ' planned sets aren\'t') +
+                ' logged and will be left off' + (failedRows ? ' (' + failedRows + ' failed to save; Cancel to retry first)' : '') + '.\n'
+              : (!logged && !edited.length ? 'No sets are logged for this day yet.\n' : '')) +
+        (failedEdits.length ? (failedEdits.length === 1 ? '1 change to a logged set isn\'t saved; completing keeps it as ' : failedEdits.length + ' changes to logged sets aren\'t saved; completing keeps them as ') +
+                editsTxt.join('; ') + ' (Cancel to retry first).\n' : '') +
+        (failedDels ? (failedDels === 1 ? '1 set you removed is still logged' : failedDels + ' sets you removed are still logged') +
+                '; completing tries removing ' + (failedDels === 1 ? 'it' : 'them') + ' again first.\n' : '') +
+        (next ? 'The plan moves on to ' + next + '. ' : '') + 'This can\'t be undone from the page.',
+      ok: failedRows ? 'Complete without the ' + (failedRows === 1 ? 'unsaved set' : failedRows + ' unsaved sets')
+        : failedEdits.length ? 'Complete without the ' + (failedEdits.length === 1 ? 'change' : 'changes')
+        : 'Mark complete',
+      // Nothing logged, or sets still unsaved: the likelier intent is
+      // Cancel, so open there.
+      danger: logged === 0 || failedRows > 0 || failedEdits.length > 0 || failedDels > 0,
+    }).then(function(ok) {
+      // The day is fixed when the dialog opened: if the page has since moved
+      // to another day, what the dialog described isn't on screen, so stop.
+      // (The page can't change day under the open dialog: the calendar
+      // follow and the date controls wait for it to close.)
+      if (ok) doMarkComplete(mcDate, mcSession);
+    });
+  }
+  // doMarkComplete completes `date` for `sessionID`. Both are fixed when Mark
+  // complete is pressed and reused by its Retry, so retrying from another day
+  // still completes the day that was meant (not whatever is on screen).
+  function doMarkComplete(date, sessionID) {
+    // Busy until the reload (or the failure): the button can't be pressed
+    // twice and the header says what's happening.
+    var mcb = document.getElementById('markCompleteBtn');
+    if (mcb) { mcb.disabled = true; mcb.textContent = 'Completing…'; }
+    saveStatus('saving', 'Completing…');
+    if (!date) {
+      var dateEl = document.getElementById('formDate');
+      date = (dateEl && dateEl.value) ? dateEl.value : (window.today || '');
+    }
+    sessionID = sessionID || window._activeSessionID;
     var body = new URLSearchParams();
-    body.set('session_id', window._activeSessionID);
+    body.set('session_id', sessionID);
     // Send the day being completed so the server freezes THIS date on the
     // completed session (and advances the cursor in the same transaction). The
     // reload restores this date from sessionStorage, where it now resolves to
@@ -396,17 +610,60 @@
     // Safety net A: before advancing to the next session, flush-commit any
     // prefill rows the athlete touched but didn't ✓ — otherwise the page reload
     // after advancing would discard them. Pristine, never-touched placeholders
-    // are left behind on purpose (flushTouchedUncommitted skips them). Advance
-    // regardless of the flush outcome so a save hiccup can't strand the queue.
-    var advance = function() {
-      fetch('/plan/advance/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
-        .then(function(r) { if (r.ok) location.reload(); });
+    // are left behind on purpose (flushTouchedUncommitted skips them). An
+    // edited set that couldn't be logged (a blank number, or its save failed)
+    // stops it: the dialog said it would be logged, so the plan doesn't move
+    // past it. Retry completes the day once it's in.
+    // stopped puts the button back and says why the day wasn't completed,
+    // with Retry: never left on "Completing…".
+    var stopped = function(why, err) {
+      if (mcb) { mcb.disabled = false; mcb.textContent = 'Mark complete → ' + (mcb.getAttribute('data-next') || ''); }
+      saveStatus('error', 'Plan didn\'t advance', err);
+      var t = document.querySelector('#saveErrorBanner .save-error-text');
+      if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete and the plan didn\'t advance. ' + why + ' Your logged sets are saved.';
+      setRetryAction(function() { doMarkComplete(date, sessionID); });
     };
-    if (typeof flushTouchedUncommitted === 'function') {
-      flushTouchedUncommitted().then(advance, advance);
-    } else {
-      advance();
-    }
+    var advance = function() {
+      // Name the real cause (the server's status, or no connection), and say
+      // what is and isn't at stake: the sets are saved, the plan didn't move.
+      var failed = function(err) {
+        stopped(saveFailureWhy(err).replace(/saving it/, 'marking the day complete'), err);
+      };
+      fetch('/plan/advance/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
+        .then(function(r) { if (r.ok) location.reload(); else failed(new Error('HTTP ' + r.status)); }, failed);
+    };
+    // Deletes still pending from earlier get one more try first (they are
+    // also kept across the reload, so nothing is lost if this one fails).
+    var pendingDeletes = (typeof _failedDeletes === 'object') ? Object.keys(_failedDeletes) : [];
+    var retryDeletes = Promise.all(pendingDeletes.map(function(id) {
+      return deleteSetById(id).catch(function() {});
+    }));
+    var flush = (typeof flushTouchedUncommitted === 'function') ? flushTouchedUncommitted() : Promise.resolve();
+    // Never advance past an edited suggestion that wasn't logged (a blank
+    // number it stopped to ask for): stop there instead.
+    var guarded = function() {
+      var touched = Array.prototype.filter.call(
+        document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-touched="true"]'),
+        function(e) { return !e.dataset.setId; });
+      var left = touched.filter(function(e) { return newSetProblem(e); });
+      var unsaved = touched.filter(function(e) { return !newSetProblem(e) && e.classList.contains('entry-save-failed'); });
+      if (!left.length && !unsaved.length) { advance(); return; }
+      var n = left.length || unsaved.length;
+      var why = left.length
+        ? (n === 1 ? '1 edited set needs a number.' : n + ' edited sets need a number.')
+        : (n === 1 ? '1 edited set didn\'t save; retry it, then mark complete.' : n + ' edited sets didn\'t save; retry them, then mark complete.');
+      stopped(why);
+      var live = document.getElementById('reorderStatus');
+      if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = why; }); }
+      if (left.length) {
+        left.forEach(function(e) { showEntryHint(e, newSetProblem(e)); });
+        focusMissingNumber(left[0]);
+      } else {
+        var r = unsaved[0].querySelector('.entry-error-retry');
+        if (r) { r.focus({ preventScroll: true }); r.scrollIntoView({ block: 'center' }); }
+      }
+    };
+    Promise.all([retryDeletes, flush]).then(guarded, guarded);
   }
   // completionForDate returns the completion binding for a day, or null.
   function completionForDate(date) {
@@ -421,19 +678,33 @@
   // control. This is what stops a just-completed day from re-rendering onto the
   // next muscle group: completing binds the day here, so it resolves to the
   // frozen header, while next-up stays reachable only on a later date.
-  // setScaffoldDisabled toggles the "Arnold's Routine" button and its day-picker
+  // setScaffoldDisabled toggles the "Start plan" button and its day-picker
   // caret. Disabled on a completed (frozen) day so the next-up session can't be
   // scaffolded onto it; a disabled dropdown-toggle also can't open the picker.
   function setScaffoldDisabled(disabled) {
     var grp = document.getElementById('queueScaffoldGroup');
     if (!grp) return;
+    // A completed day hides Start outright: a disabled button's reason lived
+    // only in a hover title, which a phone never shows. The completed card
+    // says the day is done.
+    grp.hidden = !!disabled;
+    grp.classList.toggle('d-none', !!disabled);
     grp.querySelectorAll('button').forEach(function(b) {
       b.disabled = disabled;
       b.classList.toggle('disabled', disabled);
       b.setAttribute('aria-disabled', disabled ? 'true' : 'false');
-      b.title = disabled ? 'This day is complete — editing is allowed, scaffolding is not'
+      b.title = disabled ? 'This day is complete. You can edit its sets, but not load a new session onto it'
                          : 'Load the next queued workout into the log';
+      // Disabled, it drops the primary fill so it doesn't read as the action
+      // to take; the completed card says why in visible text.
+      if (disabled) {
+        b.classList.remove('btn-primary', 'btn-outline-primary');
+        b.classList.add('btn-outline-secondary');
+      } else {
+        b.classList.remove('btn-outline-secondary');
+      }
     });
+    if (!disabled) updateQueueButton();
   }
   function renderPlanForDate(date) {
     var el = document.getElementById('planHeader');
@@ -441,32 +712,190 @@
     var comp = completionForDate(date);
     setScaffoldDisabled(!!comp);
     if (comp) {
+      // The session's closing moment: what got done, in numbers, so finishing
+      // reads as an achievement rather than just a frozen header.
+      // The numbers are filled (and kept current) by updateCompletedSummary.
+      var summary = '<div class="plan-summary-stats" id="completedStats"></div>';
       el.innerHTML =
-        '<div class="panel-header d-flex align-items-center justify-content-between">' +
-        '<span class="panel-title"><i class="bi bi-check2-circle me-2"></i>Completed' +
-        (comp.Label ? ' · ' + qEsc(comp.Label) : '') + '</span>' +
+        '<div class="panel-header">' +
+        '<h2 class="panel-title"><i class="bi bi-check2-circle me-2" aria-hidden="true"></i>Completed' +
+        (comp.Label ? ' · ' + qEsc(comp.Label) : '') + '</h2>' +
         '<span class="badge rounded-pill text-bg-success">Done</span></div>' +
-        '<p class="small text-body-secondary mb-0">Logged below — this day is complete. The next session shows on a later day.</p>';
+        '<div class="panel-body">' + summary +
+        '<p class="small text-body-secondary mb-0">Day complete; its sets stay editable below.' +
+          // "Next up" only means something on today; on an older day it was
+          // just where the plan is now.
+          (date === localDateStr(new Date()) ? ' Next up: ' + qEsc(window._queue && window._queue.Current ? window._queue.Current.Label : 'the next session') + '.' : '') + '</p>' +
+        '</div>';
+      updateCompletedSummary(date);
       return;
     }
     if (!window._queue) { el.innerHTML = ''; return; }
     window._activeSessionID = window._queue.Current ? window._queue.Current.ID : 0;
+    // "Next up" is about today and what's ahead. A past day with nothing
+    // logged gets no plan card (it read as if that day still owed Legs);
+    // Start in the bar can still put the plan on it to log a missed session,
+    // which brings the card back.
+    if (isEmptyPastDay(date)) { el.innerHTML = ''; return; }
     renderQueueHeader(window._activeSessionID);
   }
+  // updateCompletedSummary shows a completed day's sets / exercises / lb
+  // moved from what's logged on screen (so an edit, delete or added set shows
+  // at once), or from the loaded sets before the log is drawn. Failed saves
+  // aren't counted; a set whose delete failed still is (it's still logged).
+  function updateCompletedSummary(date) {
+    var box = document.getElementById('completedStats');
+    if (!box) return;
+    date = date || ((document.getElementById('formDate') || {}).value || '');
+    // A logged set whose edit failed is still logged (at its saved numbers),
+    // so it counts; only failed sets that never saved are left out.
+    var rows = document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)');
+    var day = [];
+    var logEl = document.getElementById('todayEx');
+    // Once this day's log is drawn it's the truth (an empty log while Undo
+    // is up means 0 sets); before that, the sets loaded with the page.
+    if (rows.length || (logEl && logEl.dataset.drawnFor === date)) {
+      rows.forEach(function(r) {
+        // A failed edit counts at the numbers PUMP has saved for it.
+        if (r.classList.contains('entry-save-failed')) {
+          var sid = r.dataset.setId;
+          var saved = sid && (window._allSets || []).find(function(x) { return String(x.ID) === String(sid); });
+          if (saved) { day.push(saved); return; }
+          if (!sid) return; // never saved: not logged
+        }
+        day.push({
+          Name: ((r.querySelector('.entry-name') || {}).textContent || '').trim(),
+          Weight: (r.querySelector('input[name="weight"]') || {}).value,
+          AddedWeight: (r.querySelector('input[name="added_weight"]') || {}).value,
+          Reps: (r.querySelector('input[name="reps"]') || {}).value,
+        });
+      });
+    } else {
+      day = (window._allSets || []).filter(function(x) { return x.Date === date; });
+    }
+    var exNames = {}, volume = 0;
+    day.forEach(function(x) {
+      exNames[x.Name] = true;
+      volume += ((Number(x.Weight) || 0) + (Number(x.AddedWeight) || 0)) * (Number(x.Reps) || 0);
+    });
+    var nEx = Object.keys(exNames).length;
+    box.hidden = !day.length;
+    box.innerHTML = !day.length ? '' :
+      '<div><span class="stat-value fs-4">' + day.length + '</span><span class="stat-label d-block">' + (day.length === 1 ? 'set' : 'sets') + '</span></div>' +
+      '<div><span class="stat-value fs-4">' + nEx + '</span><span class="stat-label d-block">' + (nEx === 1 ? 'exercise' : 'exercises') + '</span></div>' +
+      (volume > 0 ? '<div><span class="stat-value fs-4">' + groupThousands(Math.round(volume)) + '</span><span class="stat-label d-block">lb moved</span></div>' : '');
+  }
+  function isEmptyPastDay(date) {
+    if (!date || date >= localDateStr(new Date())) return false;
+    // Sets saved for that day, or suggestions put on it and kept on this
+    // device, both count as the day being in use.
+    var logged = (window._allSets || []).some(function(x) { return x.Date === date; });
+    var pending = typeof readStoredPrefills === 'function' && readStoredPrefills(date).length > 0;
+    return !logged && !pending;
+  }
+  var QUEUE_MENU_SIZE = 4;
   function renderQueueMenu() {
     var menu = document.getElementById('queueMenu');
     if (!menu || !window._queue) return;
     menu.innerHTML = '';
-    (window._queue.Sessions || []).forEach(function(s) {
+    // The queue holds the whole multi-week rotation, so listing all of it
+    // repeats each day label many times. Offer the next few sessions from the
+    // cursor — the realistic "do a different day" choices — in order.
+    var all = window._queue.Sessions || [];
+    var curID = window._queue.Current ? window._queue.Current.ID : 0;
+    var start = Math.max(0, all.findIndex(function(x) { return x.ID === curID; }));
+    var shown = all.slice(start, start + QUEUE_MENU_SIZE);
+    var head = document.createElement('li');
+    head.innerHTML = '<h3 class="dropdown-header">Upcoming sessions</h3>';
+    menu.appendChild(head);
+    shown.forEach(function(s, i) {
       var li = document.createElement('li'), b = document.createElement('button');
       b.type = 'button'; b.className = 'dropdown-item';
-      var isCur = window._queue.Current && s.ID === window._queue.Current.ID;
-      b.textContent = s.Label + (isCur ? '  · next up' : '');
+      // Day labels repeat across the rotation, so each says where it sits.
+      b.textContent = s.Label + (i === 0 ? ' (next up)' : ' (in ' + (i + 1) + ' sessions)');
       b.addEventListener('click', function() { loadQueueSession(s.ID); });
       li.appendChild(b); menu.appendChild(li);
     });
   }
+  // updateQueueButton names the plan button after the session it loads
+  // ("Load Shoulders") and, once that session is in the day's log, turns it
+  // into a quiet, non-actionable "Plan loaded" outline.
+  // openQueueMenu: tapping "Plan loaded" opens the session menu (where the
+  // plan, or another session, can be added again) instead of doing nothing.
+  function openQueueMenu() {
+    var caret = document.querySelector('#queueScaffoldGroup .dropdown-toggle-split');
+    // After this click finishes: Bootstrap closes open menus on any click
+    // outside their toggle, which would include this one.
+    if (caret && window.bootstrap && bootstrap.Dropdown) setTimeout(function() {
+      bootstrap.Dropdown.getOrCreateInstance(caret).show();
+      var first = document.querySelector('#queueMenu .dropdown-item');
+      if (first) first.focus();
+    }, 0);
+  }
+  function updateQueueButton() {
+    var btn = document.getElementById('queueLoadBtn');
+    var label = document.getElementById('queueLoadLabel');
+    if (!btn || !label || !window._queue) return;
+    var s = queueSessionById(window._activeSessionID) || window._queue.Current;
+    var loaded = false;
+    loaded = !!s && scaffoldSeen('session', s.ID);
+    // "Start Shoulders", then a settled "Plan loaded" once it's in the log:
+    // a second habitual tap in the same spot must not re-add the session.
+    // Adding it again is still possible, deliberately, from the ▾ menu (which
+    // confirms). "Load" stays reserved for trainer weight.
+    var viewedDay = (document.getElementById('formDate') || {}).value || '';
+    var nowDay = localDateStr(new Date());
+    var pastEmpty = !loaded && (isEmptyPastDay(viewedDay) || (viewedDay && viewedDay > nowDay));
+    // On an empty past day (or a future one) Start would put the plan on that
+    // date: say so, and don't style it as the day's main action.
+    // On a phone the date replaces the session name so the toolbar stays two
+    // rows ("Start · Nov 29"); the full wording is in the button's title.
+    var narrowBar = window.matchMedia && window.matchMedia('(max-width: 575.98px)').matches;
+    label.textContent = loaded ? 'Plan loaded'
+      : pastEmpty ? (narrowBar ? 'Start · ' + fmtDate(viewedDay) : 'Start ' + ((s && s.Label) || 'plan') + ' on ' + fmtDate(viewedDay))
+      : ('Start ' + ((s && s.Label) || 'plan'));
+    // An empty day with a plan queued points at the plan first.
+    var ph = document.getElementById('emptyPlanHint'), fh = document.getElementById('emptyFreeHint');
+    var viewed = (document.getElementById('formDate') || {}).value || '';
+    var canStart = !loaded && !btn.disabled && !btn.hidden && !isEmptyPastDay(viewed);
+    if (ph && fh) {
+      ph.hidden = !canStart; fh.hidden = canStart;
+      var pl = document.getElementById('emptyPlanLabel');
+      if (pl) pl.textContent = label.textContent;
+      // The Next up card above already says "Tap Start…": don't repeat it.
+      var card = document.getElementById('planHeader');
+      // (No offsetParent: that forces a layout on every call during load.)
+      var cardSays = !!(card && !card.hidden && card.textContent.trim() && !card.closest('[hidden], .d-none'));
+      var lead = document.getElementById('emptyPlanLead'), sh = document.getElementById('emptyPlanShort');
+      if (lead && sh) { lead.hidden = cardSays; sh.hidden = !cardSays; }
+    }
+    // Loaded: still a live control (it opens the session menu), so not
+    // aria-disabled; its name says what it does.
+    btn.setAttribute('aria-disabled', 'false');
+    if (loaded) { btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-label', 'Plan loaded. Open the session menu'); }
+    else { btn.removeAttribute('aria-haspopup'); btn.removeAttribute('aria-label'); }
+    btn.title = loaded ? 'This session is in the log. Tap to choose a session to add.'
+                       : pastEmpty ? 'Put ' + ((s && s.Label) || 'the plan') + ' on ' + fmtDate(viewedDay)
+                       : 'Load the next queued workout into the log';
+    btn.classList.toggle('is-loaded-chip', loaded);
+    // Loaded: the chip itself opens the menu, so the caret beside it (a
+    // second target for the same list) steps aside.
+    var caretEl = document.querySelector('#queueScaffoldGroup .dropdown-toggle-split');
+    if (caretEl) {
+      caretEl.classList.toggle('is-folded', loaded);
+      if (loaded) { caretEl.setAttribute('tabindex', '-1'); caretEl.setAttribute('aria-hidden', 'true'); }
+      else { caretEl.removeAttribute('tabindex'); caretEl.removeAttribute('aria-hidden'); }
+    }
+    var icon = btn.querySelector('i');
+    if (icon) icon.className = 'bi ' + (loaded ? 'bi-check2' : 'bi-clipboard-check') + ' me-1';
+    if (btn.disabled) return; // a completed day keeps its quiet style
+    btn.parentNode.querySelectorAll('.btn').forEach(function(b) {
+      b.classList.toggle('btn-primary', !loaded && !pastEmpty);
+      b.classList.toggle('btn-outline-primary', loaded || pastEmpty);
+    });
+  }
   function renderQueueHeader(id) {
+    updateQueueButton();
     var el = document.getElementById('planHeader');
     if (!el || !window._queue) return;
     var s = queueSessionById(id) || window._queue.Current;
@@ -474,32 +903,98 @@
     var sessions = window._queue.Sessions || [];
     var idx = sessions.findIndex(function(x) { return x.ID === s.ID; });
     var nextLabel = (idx >= 0 && sessions.length) ? sessions[(idx + 1) % sessions.length].Label : (window._queue.NextLabel || '');
+    var items = s.Items || [];
+    var totalSets = items.reduce(function(n, it) { return n + (it.TargetSets > 0 ? it.TargetSets : 1); }, 0);
+    // Collapsed to a one-line summary by default so the day's log stays near
+    // the top; the full prescription and coaching notes are one tap away.
+    // Opening or closing it is remembered on this device (planDetailsToggled).
+    var open = false;
+    try { open = window.localStorage.getItem('pumpPlanOpen') === '1'; } catch (_) {}
+    // One line closed: the title, the size of the session and Show plan, then
+    // a second line with progress and Mark complete.
     var h = '';
-    h += '<div class="panel-header d-flex align-items-center justify-content-between">';
-    h += '<span class="panel-title"><i class="bi bi-clipboard-check me-2"></i>Next up' + (s.Label ? ' · ' + qEsc(s.Label) : '') + '</span>';
-    h += '<span class="badge rounded-pill text-bg-primary">Queued</span></div>';
+    h += '<details class="plan-details"' + (open ? ' open' : '') + ' ontoggle="planDetailsToggled(this)">';
+    h += '<summary class="plan-summary"><h2 class="panel-title plan-title"><i class="bi bi-clipboard-check me-2" aria-hidden="true"></i>Next up' +
+         (s.Label ? ' · ' + qEsc(s.Label) : '') + '</h2>' +
+         '<span class="plan-summary-count">' + items.length + (items.length === 1 ? ' exercise' : ' exercises') +
+         ' · ' + totalSets + (totalSets === 1 ? ' set' : ' sets') + '</span>' +
+         '<span class="plan-summary-toggle"><span class="when-closed">Show plan</span><span class="when-open">Hide plan</span>' +
+         '<i class="bi bi-chevron-down ms-1" aria-hidden="true"></i></span></summary>';
+    h += '<div class="panel-body pt-0">';
     if (s.Notes) h += '<p class="small text-body-secondary mb-2">' + qEsc(s.Notes) + '</p>';
     h += '<ul class="list-unstyled mb-0">';
-    (s.Items || []).forEach(function(it) {
+    items.forEach(function(it) {
       var reps = it.TargetRepsLow ? (it.TargetRepsLow + (it.TargetRepsHigh > it.TargetRepsLow ? '–' + it.TargetRepsHigh : '') + ' reps') : '';
-      var rir = (it.TargetRIR != null) ? ' · RIR ' + it.TargetRIR : '';
+      var rir = (it.TargetRIR != null) ? ' · <abbr title="reps in reserve">RIR</abbr> ' + it.TargetRIR : '';
       var wt = (it.TargetWeight && Number(it.TargetWeight) > 0) ? ' · ' + qEsc(it.TargetWeight) + ' lb' : ' · load TBD';
+      var sets = (it.TargetSets > 0 ? it.TargetSets : 1) + ' × ';
       h += '<li class="d-flex align-items-start gap-2 py-2 border-top">';
-      h += '<span style="background:' + qEsc(it.Color || '#2780e3') + ';width:12px;height:12px;border-radius:50%;margin-top:5px;flex-shrink:0;display:inline-block;"></span>';
+      h += '<span class="plan-dot" style="background:' + qEsc(it.Color || '#2780e3') + ';" aria-hidden="true"></span>';
       h += '<div class="flex-grow-1"><div class="d-flex flex-wrap align-items-baseline gap-2">';
       h += '<span class="fw-semibold">' + qEsc(it.ExerciseName) + '</span>';
-      h += '<span class="text-body-secondary small">' + reps + rir + wt + '</span></div>';
+      h += '<span class="text-body-secondary small">' + sets + reps + rir + wt + '</span></div>';
       if (it.Rationale) h += rationaleHtml(it.Rationale);
-      if (it.AltExerciseName) h += '<div class="small text-body-tertiary">or ' + qEsc(it.AltExerciseName) + '</div>';
-      (it.Flags ? String(it.Flags).split(',') : []).forEach(function(f) { f = f.trim(); if (f) h += '<span class="badge rounded-pill text-bg-secondary me-1 mt-1">' + qEsc(f) + '</span>'; });
+      if (it.AltExerciseName) h += '<div class="small text-body-secondary">or ' + qEsc(it.AltExerciseName) + '</div>';
+      (it.Flags ? String(it.Flags).split(',') : []).forEach(function(f) {
+        var label = planFlagLabel(f);
+        if (label) h += '<span class="badge rounded-pill text-bg-secondary me-1 mt-1" title="' + qEsc(f.trim()) + '">' + qEsc(label) + '</span>';
+      });
       h += '</div></li>';
     });
-    h += '</ul>';
-    h += '<div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">';
-    h += '<span class="small text-body-tertiary">Tap <strong>Arnold\'s Routine</strong> to load this, then adjust and save.</span>';
-    h += '<button class="btn btn-sm btn-outline-success rounded-pill px-3" type="button" onclick="markCompleteQueue()" title="Mark this day done and advance the queue">Mark complete → ' + qEsc(nextLabel) + '</button>';
+    h += '</ul></div></details>';
+    h += '<div class="plan-actions">';
+    h += '<span class="small text-body-secondary" id="planProgress" data-total="' + totalSets + '"></span>';
+    h += '<button class="btn btn-sm btn-outline-success px-3" type="button" id="markCompleteBtn" data-next="' + qEsc(nextLabel) + '" onclick="markCompleteQueue()" title="Mark this day done and advance the queue">Mark complete → ' + qEsc(nextLabel) + '</button>';
     h += '</div>';
     el.innerHTML = h;
+    updatePlanProgress();
+  }
+  // loggedSetCount is how many sets on the viewed day are actually logged
+  // (un-confirmed prefill rows don't count).
+  // A set counts as logged once it is saved: a row whose save failed is
+  // counted as not saved instead, whether it was suggested or typed.
+  function loggedSetCount() {
+    // A logged set whose edit failed is still logged (at its saved numbers).
+    return document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length;
+  }
+  // updatePlanProgress keeps the plan footer honest as the day fills in:
+  // how to start before anything is loaded, then sets logged against the
+  // prescription. Called on every log change (refreshIdleStatus).
+  function updatePlanProgress() {
+    var p = document.getElementById('planProgress');
+    if (!p) return;
+    var total = Number(p.getAttribute('data-total')) || 0;
+    var rows = document.querySelectorAll('#todayEx .workout-entry').length;
+    var logged = loggedSetCount();
+    // The failure part comes from the same summary as the header and the
+    // sticky bar, so all three name the same things.
+    var sum = typeof failureSummary === 'function' ? failureSummary() : { rows: 0, page: '', any: false, text: '' };
+    // Unsaved work (a failed save, or a page-level failure other than a
+    // delete) means "don't invite Mark complete"; a failed delete doesn't.
+    var unsaved = sum.rows > 0 || !!sum.page;
+    // Mark complete stays a quiet button until a set is logged, so the most
+    // prominent thing on an untouched plan is loading it, not finishing it.
+    var mc = document.getElementById('markCompleteBtn');
+    // A day that hasn't happened yet can't be completed.
+    var viewedDay = (document.getElementById('formDate') || {}).value || '';
+    if (mc) mc.hidden = !!viewedDay && viewedDay > localDateStr(new Date());
+    if (mc) {
+      mc.classList.toggle('btn-outline-success', logged > 0 && !unsaved);
+      mc.classList.toggle('btn-outline-secondary', logged === 0 || unsaved);
+    }
+    if (!rows) {
+      var lbl = document.getElementById('queueLoadLabel');
+      p.innerHTML = 'Tap <strong>' + qEsc(lbl ? lbl.textContent : 'Start plan') + '</strong> above to put these sets in the log.';
+    } else if (!window._autoLog && unsaved && !sum.rows) {
+      // Bulk mode: a whole-page failure means none of it reached the server,
+      // so count what's entered, not "logged".
+      p.textContent = rows + ' of ' + total + ' planned sets entered · not saved yet';
+    } else {
+      var base = logged > total
+          ? logged + ' sets logged (' + total + ' planned)'
+          : logged + ' of ' + total + ' planned sets logged';
+      p.textContent = sum.any ? base + ' · ' + sum.text.charAt(0).toLowerCase() + sum.text.slice(1) : base;
+    }
   }
   function renderRoutineMenu() {
     var menu = document.getElementById('routineMenu');
@@ -508,7 +1003,7 @@
     var rs = window._routines || [];
     if (!rs.length) {
       var li = document.createElement('li');
-      li.innerHTML = '<span class="dropdown-item-text small text-body-tertiary">No routines yet — create one in the Library.</span>';
+      li.innerHTML = '<span class="dropdown-item-text small text-body-tertiary">No routines yet. Create one in the <a href="/library/">Library</a>.</span>';
       menu.appendChild(li);
       return;
     }
@@ -516,7 +1011,8 @@
       var li = document.createElement('li'), b = document.createElement('button');
       b.type = 'button';
       b.className = 'dropdown-item';
-      b.textContent = r.Name + ' · ' + (r.Items ? r.Items.length : 0);
+      var n = r.Items ? r.Items.length : 0;
+      b.textContent = r.Name + ' · ' + n + (n === 1 ? ' set' : ' sets');
       b.addEventListener('click', function() { startRoutine(r.ID); });
       li.appendChild(b);
       menu.appendChild(li);
@@ -528,14 +1024,34 @@
   // otherwise next-up. setFormContent re-runs this on every later navigation.
   renderPlanForDate(window.today);
 
-  // Open the first exercise group on load so the picker shows exercises
-  // immediately instead of a large empty panel. Purely presentational —
-  // selectGroup() only toggles visibility, it does not touch any data.
-  (function () {
-    var first = document.querySelector('.group-chip');
-    if (first && !window._selectedGroup) {
-      selectGroup(first.getAttribute('data-group'));
+  // Open a group on load so the picker shows exercises immediately instead of
+  // a large empty panel: the group of the last exercise in the day's log, else
+  // the next-up plan's first exercise, else the first group. Purely
+  // presentational: selectGroup() only toggles visibility.
+  function defaultPickerGroup() {
+    var groupOf = function(name, exId) {
+      var ex = (window._allExs || []).find(function(e) {
+        return exId != null ? e.ID === exId : e.Name === name;
+      });
+      return ex && ex.Group;
+    };
+    var names = document.querySelectorAll('#todayEx input[data-exname]');
+    if (names.length) {
+      var g = groupOf(names[names.length - 1].getAttribute('data-exname'));
+      if (g) return g;
     }
+    var s = window._queue && window._queue.Current;
+    if (s && s.Items && s.Items.length) {
+      var pg = groupOf(null, s.Items[0].ExerciseID);
+      if (pg) return pg;
+    }
+    var first = document.querySelector('.group-chip');
+    return first && first.getAttribute('data-group');
+  }
+  (function () {
+    if (window._selectedGroup) return;
+    var g = defaultPickerGroup();
+    if (g && document.querySelector('.group-chip[data-group="' + CSS.escape(g) + '"]')) selectGroup(g);
   })();
 
   // Feedback modal: default RPE to the viewed day and soreness to the day
@@ -555,7 +1071,105 @@
     }
   }
 
+  // showExerciseDetails fills the one shared detail modal from _allExs.
+  function showExerciseDetails(id) {
+    var ex = (window._allExs || []).find(function(e) { return e.ID === id; });
+    if (!ex) return;
+    document.getElementById('exModalTitle').textContent = ex.Name;
+    document.getElementById('exModalDot').style.background = ex.Color || '#6c757d';
+    var media = document.getElementById('exModalMedia');
+    media.innerHTML = '';
+    if (ex.Image) {
+      var img = document.createElement('img');
+      img.className = 'w-100 rounded-3 mb-3';
+      img.style.cssText = 'max-height:200px;object-fit:cover;';
+      img.src = ex.Image;
+      img.alt = ex.Name;
+      media.appendChild(img);
+    }
+    var d = document.getElementById('exModalDescr');
+    d.hidden = !ex.Descr;
+    d.textContent = ex.Descr || '';
+    // What matters mid-workout: what you did last time and your best recent
+    // set (the page holds the last 30 days). With no history, the
+    // exercise's defaults.
+    var mine = (window._allSets || []).filter(function(x) { return x.Name === ex.Name && !x.Pending; });
+    var setStr = function(x) { return Number(x.Weight) + ' lb × ' + x.Reps; };
+    if (mine.length) {
+      var lastDate = mine.reduce(function(m, x) { return x.Date > m ? x.Date : m; }, '');
+      var lastTop = mine.filter(function(x) { return x.Date === lastDate; })
+        .reduce(function(a, b) { return Number(b.Weight) > Number(a.Weight) ? b : a; });
+      var best = mine.reduce(function(a, b) {
+        return Number(b.Weight) > Number(a.Weight) || (Number(b.Weight) === Number(a.Weight) && b.Reps > a.Reps) ? b : a;
+      });
+      document.getElementById('exModalWeight').textContent = setStr(lastTop) + ' · ' + fmtDate(lastDate);
+      document.getElementById('exModalWeightLabel').textContent = 'Last time';
+      document.getElementById('exModalReps').textContent = setStr(best);
+      document.getElementById('exModalRepsLabel').textContent = 'Best, last 30 days';
+    } else {
+      document.getElementById('exModalWeight').textContent = ex.Weight ? Number(ex.Weight) + ' lb' : '–';
+      document.getElementById('exModalWeightLabel').textContent = 'Default weight';
+      document.getElementById('exModalReps').textContent = ex.Reps ? ex.Reps + ' reps' : '–';
+      document.getElementById('exModalRepsLabel').textContent = 'Default reps';
+    }
+    document.getElementById('exModalEdit').href = '/exercise/?id=' + ex.ID;
+    document.getElementById('exModalAdd').onclick = function() {
+      addExercise(ex.Name, ex.Weight, ex.Reps, ex.Color, true);
+    };
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('exModal')).show();
+  }
+
+  function openLogWeight() {
+    document.getElementById('logWeightDate').value = document.getElementById('realDate').value;
+  }
+
+  // Phone layout puts the picker below the log; the log's "Add exercise"
+  // jumps down to it and lands focus on the first group chip.
+  function jumpToPicker() {
+    var picker = document.getElementById('exercisePicker');
+    if (!picker) return true;
+    picker.scrollIntoView({behavior: 'instant', block: 'start'});
+    var chip = picker.querySelector('.group-chip.active') || picker.querySelector('.group-chip');
+    if (chip) chip.focus({preventScroll: true});
+    return false;
+  }
+
+  // Publish the sticky date bar's real height so the desktop picker can pin
+  // just beneath it (it wraps to two rows on narrow widths).
+  (function () {
+    var bar = document.querySelector('.date-nav-bar');
+    if (!bar) return;
+    // A bar taller than a quarter of the screen (landscape phone, large text)
+    // stops being sticky; pinned, it would leave too little room to work.
+    var root = document.documentElement;
+    var set = function () {
+      var h = bar.offsetHeight; // one read, then only writes (no second layout)
+      var tall = h > window.innerHeight * 0.25;
+      root.classList.toggle('date-bar-unstuck', tall);
+      root.style.setProperty('--date-bar-h', tall ? '0px' : h + 'px');
+    };
+    // Measured on the next frame, not during load: reading offsetHeight here
+    // forced the first layout inside the page's longest script task.
+    requestAnimationFrame(set);
+    if (window.ResizeObserver) new ResizeObserver(set).observe(bar);
+    window.addEventListener('resize', set);
+  })();
+
+  // Keyboard shortcut for desk use: ← / → step a day. Only when nothing has
+  // focus (the page itself), so arrows on a button, chip or other widget keep
+  // their own meaning and a screen reader's keys are never taken over.
+  document.addEventListener('keydown', function(e) {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    var t = e.target;
+    if (t !== document.body && t !== document.documentElement && t.id !== 'main') return;
+    if (document.querySelector('.modal.show')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); moveDayLeftRight(-1, window._allSets); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); moveDayLeftRight(1, window._allSets); }
+  });
+
   voltraInit();
+  // Deletes a previous page load couldn't finish: show and retry them.
+  if (typeof retryFailedDeletesOnLoad === 'function') retryFailedDeletesOnLoad();
 </script>
 {{ template "footer.html" }}
 {{ end }}

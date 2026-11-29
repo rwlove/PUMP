@@ -484,7 +484,13 @@ type HealthStats struct {
 
 // GuiData - web gui data
 type GuiData struct {
-	Config   Conf
+	Config Conf
+	// Charts loads Chart.js in the page head. Only the pages that draw charts
+	// (Stats, Health) set it, so the others skip ~200 KB of render-blocking JS.
+	Charts bool
+	// Manifest overrides the page's web app manifest URL (the wall kiosk
+	// installs as its own fullscreen app); empty means /manifest.json.
+	Manifest string
 	ExData   AllExData
 	GroupMap []string // unique exercise groups, in display order
 	OneEx    Exercise

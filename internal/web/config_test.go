@@ -163,7 +163,7 @@ func TestSaveConfigHandler_PersistsToStore(t *testing.T) {
 	}
 }
 
-func TestSaveConfigHandler_StoreFailureIsSoftFail(t *testing.T) {
+func TestSaveConfigHandler_StoreFailureRollsBack(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	fs := &fakeStore{fail: errFakeSave}
 	defer withFakes(t, fs, models.Conf{Color: "dark"})()
@@ -177,15 +177,14 @@ func TestSaveConfigHandler_StoreFailureIsSoftFail(t *testing.T) {
 	r.POST("/config/", saveConfigHandler)
 	r.ServeHTTP(w, req)
 
-	// User still gets a successful redirect; persistence failure is a
-	// server-side log line, not a UI error.
+	// A plain form post still redirects back to the page.
 	if w.Code != 302 {
 		t.Fatalf("status=%d, want 302 (redirect) even when persistence fails", w.Code)
 	}
-	// In-memory config is still updated — the current process reflects
-	// the change; only the "survives a restart" bit is lost.
-	if conf.Get().Color != "light" {
-		t.Errorf("in-memory conf should reflect save even on persist fail")
+	// The in-memory change is rolled back, so the process keeps serving
+	// what's actually stored rather than a value lost on the next restart.
+	if conf.Get().Color != "dark" {
+		t.Errorf("in-memory Color=%q after a failed persist, want the previous \"dark\"", conf.Get().Color)
 	}
 }
 
@@ -201,3 +200,51 @@ func (*fakeSaveError) Error() string { return "fake save error" }
 // file imports it via models.Conf but only exercises it implicitly).
 var _ = decimal.Decimal{}
 var _ = time.Second
+
+// TestSaveConfigHandler_JSONForAutosave covers the fetch path the Settings
+// page autosaves through: Accept: application/json gets the normalized
+// values back as JSON (no redirect), and a persistence failure is a 500 so
+// the page can show "Not saved · Retry".
+func TestSaveConfigHandler_JSONForAutosave(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	post := func(fs *fakeStore) *httptest.ResponseRecorder {
+		form := url.Values{"color": {"light"}, "pagestep": {"25"},
+			"displaydays": {"90"}, "autofill": {"on"}, "cvautolog": {""}}
+		req := httptest.NewRequest("POST", "/config/", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "application/json")
+		w := httptest.NewRecorder()
+		r := gin.New()
+		r.POST("/config/", saveConfigHandler)
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	fs := &fakeStore{}
+	restore := withFakes(t, fs, models.Conf{Color: "dark", PageStep: 10})
+	w := post(fs)
+	restore()
+	if w.Code != 200 {
+		t.Fatalf("status=%d, want 200", w.Code)
+	}
+	body := w.Body.String()
+	for _, want := range []string{`"color":"light"`, `"pagestep":25`, `"displaydays":90`, `"autofill":true`, `"cvautolog":false`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("JSON body %s missing %s", body, want)
+		}
+	}
+
+	failing := &fakeStore{fail: errFakeSave}
+	defer withFakes(t, failing, models.Conf{Color: "dark", PageStep: 10, DisplayDays: 30})()
+	w = post(failing)
+	if w.Code != 500 {
+		t.Errorf("persist failure: status=%d, want 500", w.Code)
+	}
+	// The page shows the server's reason, and the change is rolled back.
+	if !strings.Contains(w.Body.String(), `"error":"PUMP couldn't store the change`) {
+		t.Errorf("persist failure body = %s, want the error text", w.Body.String())
+	}
+	if got := conf.Get(); got.Color != "dark" || got.PageStep != 10 || got.DisplayDays != 30 {
+		t.Errorf("in-memory conf after failed persist = %+v, want the previous values", got)
+	}
+}

@@ -33,16 +33,6 @@ func selectSetsSinceOr500(c *gin.Context, who, cutoff string) ([]models.Set, boo
 	return sets, true
 }
 
-func selectSetsOr500(c *gin.Context, who string) ([]models.Set, bool) {
-	sets, err := dataStore.SelectSet(c.Request.Context())
-	if err != nil {
-		slog.Error(who+": SelectSet failed", slog.Any("error", err))
-		c.Status(http.StatusInternalServerError)
-		return nil, false
-	}
-	return sets, true
-}
-
 func selectWeightsOr500(c *gin.Context, who string) ([]models.BodyWeight, bool) {
 	weights, err := dataStore.SelectW(c.Request.Context())
 	if err != nil {

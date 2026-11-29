@@ -1,0 +1,877 @@
+/* Stats-page base rules (moved from index.css, which the workout page also
+   loads; the overrides further down refine them). */
+
+/* ─── Stats page tab bar (no date-nav-bar above it) ─────────────────────── */
+
+.stats-tabs-bar {
+  background: var(--bs-body-bg);
+  border-bottom: 1px solid var(--bs-border-color);
+  padding: 0;
+  position: sticky;
+  top: 0; /* the navbar scrolls away; pin to the top */
+  z-index: 190;
+}
+
+/* ─── Stats tab buttons ──────────────────────────────────────────────────── */
+
+.page-tab-btn {
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 0.6rem 1.25rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+  cursor: pointer;
+  transition: 0.15s ease;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  margin-bottom: -1px;
+}
+
+.page-tab-btn:hover {
+  color: var(--bs-body-color);
+}
+
+.page-tab-btn.active {
+  color: var(--bs-primary);
+  border-bottom-color: var(--bs-primary);
+}
+
+/* ─── Training Consistency heatmap ──────────────────────────────────────── */
+
+.heatmap-inner {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: max-content;
+}
+
+.heatmap-day-labels {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 18px; /* align with cells, below month labels */
+  flex-shrink: 0;
+  /* Stays in view when the grid opens scrolled to the current week. */
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bs-body-bg);
+  padding-right: 4px;
+}
+
+.heatmap-day-label {
+  height: var(--hm-cell, 12px);
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+  text-align: right;
+  line-height: var(--hm-cell, 12px);
+  white-space: nowrap;
+  min-width: 24px;
+}
+
+.heatmap-month-row {
+  position: relative;
+  height: 18px;
+  width: 100%;
+}
+
+.heatmap-month-label {
+  position: absolute;
+  font-size: 12px;
+  color: var(--bs-secondary-color);
+  white-space: nowrap;
+  top: 0;
+  line-height: 16px;
+}
+
+.heatmap-weeks {
+  display: flex;
+  gap: 3px;
+}
+
+.heatmap-week {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.heatmap-cell {
+  width: var(--hm-cell, 12px);
+  height: var(--hm-cell, 12px);
+  border-radius: 2px;
+  background: var(--bs-secondary-bg);
+  border: 1px solid var(--bs-border-color);
+  flex-shrink: 0;
+  cursor: default;
+}
+
+.heatmap-cell.heatmap-future {
+  opacity: 0.25;
+}
+
+.heatmap-cell.heatmap-today {
+  box-shadow: 0 0 0 1.5px var(--bs-primary);
+}
+
+#heatmap-grid {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.heatmap-legend {
+  user-select: none;
+}
+
+.heatmap-legend-cell {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--bs-secondary-bg);
+  border: 1px solid var(--bs-border-color);
+  flex-shrink: 0;
+}
+
+/* ─── Rest & Recovery table ──────────────────────────────────────────────── */
+
+.recovery-tbl {
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  width: 100%;
+}
+
+.recovery-th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--bs-secondary-color);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--bs-border-color);
+  white-space: nowrap;
+  text-align: left;
+}
+
+.recovery-td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--bs-border-color-translucent, rgba(128,128,128,0.15));
+  vertical-align: middle;
+}
+
+.recovery-row:last-child .recovery-td { border-bottom: none; }
+
+.recovery-badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.recovery-ok      { background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis, #0a3622); }
+.recovery-due     { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis, #664d03); }
+.recovery-overdue { background: var(--bs-danger-bg-subtle);  color: var(--bs-danger-text-emphasis,  #58151c); }
+.recovery-neutral { background: var(--bs-secondary-bg);      color: var(--bs-secondary-color); }
+
+@media (max-width: 576px) {
+  .recovery-th:nth-child(3),
+  .recovery-td:nth-child(3) { display: none; }
+}
+
+@media all and (display-mode: standalone) {
+  .stats-tabs-bar { top: 0; }
+}
+
+/* ─── Stats page ─────────────────────────────────────────────────────────────
+   Loaded only by stats.html, after index.css. Colours come from Bootstrap /
+   PUMP tokens (--bs-*, --pump-ink, --pump-fill) so both themes stay in step.
+   Text floor on this page is 12px (0.75rem); interactive controls are ≥24px always and
+   ≥44px on coarse pointers. */
+
+/* ─── Navigation: section selector + section tabs ───────────────────────── */
+
+.stats-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  column-gap: 1.25rem;
+  row-gap: 0.4rem;
+  padding-top: 0.5rem;
+}
+
+/* Segmented control — one choice of four, always fully visible. */
+.stats-section-group {
+  display: inline-flex;
+  flex-wrap: wrap;          /* reflows at 200% zoom / 320px instead of scrolling */
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  margin-bottom: 0.45rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--r-control);
+  background: var(--bs-tertiary-bg);
+}
+
+.stats-section-btn {
+  min-height: 32px;
+  padding: 0.25rem 0.95rem;
+  border: 0;
+  border-radius: calc(var(--r-control) - 3px);
+  background: transparent;
+  color: var(--bs-body-color);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--transition), color var(--transition);
+}
+.stats-section-btn:hover { background: var(--bs-secondary-bg); }
+.stats-section-btn.active {
+  background: var(--pump-fill);
+  color: #fff;
+}
+.stats-section-btn:focus-visible,
+.stats-tabs-bar .page-tab-btn:focus-visible {
+  outline: 2px solid var(--pump-ink);
+  outline-offset: 2px;
+}
+
+/* What each section holds, under its name ("Records · Consistency ·
+   Recovery"), so the second tier is visible without opening every section.
+   Wide screens only; narrower ones get the same text as a tooltip and every
+   size as the button's accessible description. */
+#statsSections .sec-cap { display: none; }
+@media (min-width: 1200px) {
+  #statsSections .stats-section-btn {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.1rem;
+    padding-block: 0.35rem;
+    text-align: left;
+  }
+  #statsSections .sec-cap {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--bs-secondary-color);
+  }
+  /* White on --pump-fill is 5.2:1; a tinted grey would drop below 4.5. */
+  #statsSections .stats-section-btn.active .sec-cap { color: #fff; }
+}
+
+/* Phone view picker (see buildStatsViewPicker): hidden from 576px up, where
+   the section pills (with captions from 1200px) do this job. */
+.stats-view-picker { display: none; }
+@media (max-width: 575.98px) {
+  /* The picker is the one navigation control on phones: the pills and the
+     sub-tab strip it replaces stay in the DOM (the picker drives the tab
+     buttons, deep links .show() them) but aren't drawn. */
+  #statsSections,
+  .stats-tabs-bar .stats-subtabs { display: none; }
+  .stats-view-picker {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    margin-bottom: 0.15rem;
+  }
+  .stats-view-section {
+    flex-shrink: 0;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--bs-secondary-color);
+  }
+  #stats-view-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    font-weight: 600;
+    border-radius: var(--r-control);
+  }
+  #stats-view-select:focus-visible { outline: 2px solid var(--pump-ink); outline-offset: 2px; }
+}
+
+/* Section tabs: wrap rather than scroll — nothing is ever off-screen. */
+.stats-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+}
+.stats-subtabs .nav-item[hidden] { display: none; }
+
+.stats-tabs-bar .page-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 40px;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.875rem;
+}
+.stats-tabs-bar .page-tab-btn.active {
+  color: var(--pump-ink);
+  border-bottom-color: var(--pump-ink);
+}
+
+/* ─── Time-range row ────────────────────────────────────────────────────── */
+
+.stats-period-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 0.35rem;
+  padding-top: 0.85rem;
+  padding-bottom: 0.25rem;
+  min-height: calc(31px + 1.1rem);
+}
+.stats-period-row [hidden] { display: none !important; }
+/* Same pill segmented control as the section selector — one vocabulary. */
+.stats-period-group { margin-bottom: 0; }
+.stats-period-group .stats-section-btn { font-weight: 600; padding-inline: 0.8rem; }
+
+/* In-panel switchers (Muscle Balance Group/Muscle, Sets/Volume) reuse the
+   same segmented control so every switcher on the page has one radius,
+   height, active fill and focus ring. They sit in a panel header, so no
+   bottom margin and they keep their natural width on phones. */
+.stats-seg-inline { margin-bottom: 0; }
+.stats-seg-inline .stats-section-btn { padding-inline: 0.8rem; }
+
+/* Phone-only compact range picker; the pills take over from 576px up. */
+.stats-period-select-wrap { display: none; }
+.stats-period-select {
+  width: auto;
+  min-height: 36px;
+  padding-block: 0.3rem;
+  font-weight: 600;
+  border-radius: var(--r-control);
+}
+.stats-period-select:focus-visible {
+  outline: 2px solid var(--pump-ink);
+  outline-offset: 2px;
+}
+
+.stats-period-range {
+  font-size: 0.8125rem;
+  color: var(--bs-secondary-color);
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-period-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--bs-secondary-color);
+}
+.stats-period-note .bi { margin-top: 0.1em; }
+
+/* ─── Loading a longer date range ──────────────────────────────────────── */
+
+/* While a set-based tab's range is loading (or failed to), its pane is taken
+   out entirely and one status line stands in, so no partial number shows. */
+.tab-content.is-loading-sets > .tab-pane.uses-sets.active { display: none; }
+.stats-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1.25rem auto;
+  color: var(--bs-secondary-color);
+  font-size: 0.9375rem;
+}
+.stats-loading[hidden] { display: none; }
+
+/* ─── Distribution tab layout ───────────────────────────────────────────── */
+
+/* Phones: one column in DOM order (Summary, Distribution, Sets per Day).
+   From 992px: Summary and Sets per Day stack on the left, the distribution
+   list spans both rows on the right, so the left column isn't a short card
+   over empty space. */
+.overview-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+@media (min-width: 992px) {
+  .overview-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    grid-template-areas: "summary dist" "daily dist";
+    grid-template-rows: auto 1fr;   /* a tall list grows row 2, not the gap */
+    align-items: start;
+  }
+  .overview-summary { grid-area: summary; }
+  .overview-dist { grid-area: dist; }
+  .overview-daily { grid-area: daily; }
+}
+
+/* ─── Shared bits ───────────────────────────────────────────────────────── */
+
+/* One button shape on Stats: every .btn (sm included, and the undo toast's
+   action) takes --r-control. Pills stay for chips/badges; the segmented
+   controls keep their own. Cosmo hard-codes .btn { border-radius: 0 }, so set
+   it directly as well as through the variable (same as pages.css). Loaded
+   last, so it wins over equal-specificity .btn-sm / .undo-toast-btn. */
+.btn { --bs-btn-border-radius: var(--r-control); border-radius: var(--r-control); }
+
+/* Panel titles are real <h2>s; keep them visually the small caps label. */
+.panel-header h2.panel-title { line-height: 1.3; }
+
+/* style.css sizes the sub-note in em of <small>, which lands at ~10.5px. */
+.panel-subnote { font-size: 0.75rem; }
+
+.stats-empty {
+  margin: 0.75rem 0 0;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--bs-secondary-color);
+}
+/* A tie or parenthetical in an exercise name moves to the next line whole:
+   "(V-Grip)" never splits at its hyphen. See keepTokensWhole in stats.js. */
+.keep-whole { display: inline-block; }
+
+.stats-note {
+  margin: 0.6rem 0 0;
+  font-size: 0.85rem;
+  color: var(--bs-secondary-color);
+}
+
+.chart-box { position: relative; height: 280px; }
+.chart-box[hidden] { display: none; }
+canvas[hidden] { display: none !important; }
+
+/* Exercise name in a summary tile: wrap to two lines instead of "Tricep…". */
+.stat-name {
+  font-weight: 700;
+  font-size: 0.9rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  min-height: 2.5em;
+}
+/* The full name wraps as far as it needs: a two-line clamp cut "Tricep
+   Extension (V-Grip)" off at 320px, with no way to read the rest on touch. */
+.stat-name-sub {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+}
+/* Tied exercises: a native <details>, so tap, Enter and Space all open it. */
+.tie-details > summary {
+  cursor: pointer;
+  list-style-position: inside;
+  border-radius: var(--r-input);
+}
+.tie-details > summary:focus-visible { outline: 2px solid var(--pump-ink); outline-offset: 2px; }
+/* One name per line: a comma run wrapped mid-name ("Barbell Bench / Press"). */
+.tie-names {
+  list-style: none;
+  padding: 0;
+  margin: 0.35rem 0 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--bs-body-color);
+}
+.tie-names li + li { margin-top: 0.2rem; }
+
+/* Per-exercise colour swatch (PRs). */
+.pr-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1px var(--bs-border-color);
+}
+
+/* ─── Exercise picker (Weight Moved / Overload) ─────────────────────────── */
+
+.ex-picker {
+  display: flex;
+  flex-wrap: wrap;          /* label above the select when large text needs it */
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 30rem;
+}
+.ex-picker[hidden] { display: none; }
+.ex-picker-label {
+  margin: 0;
+  flex-shrink: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+}
+.ex-picker-select {
+  flex: 1 1 10rem;
+  min-width: 0;
+  border-left: 4px solid var(--ex-color, var(--bs-border-color));
+  font-weight: 500;
+}
+
+/* ─── Exercise distribution bars ────────────────────────────────────────── */
+
+.dist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.dist-list[hidden] { display: none; }
+
+.dist-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) minmax(0, 1fr) 6.5rem;
+  align-items: center;
+  column-gap: 0.75rem;
+  row-gap: 0.25rem;
+}
+.dist-name {
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.dist-track {
+  height: 12px;
+  border-radius: var(--r-pill);
+  background: var(--bs-secondary-bg);
+  overflow: hidden;
+}
+.dist-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--ex-color);
+  /* Keeps near-black exercise colours visible on the dark track. */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+.dist-val {
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--bs-secondary-color);
+}
+.dist-val strong { color: var(--bs-body-color); font-weight: 800; }
+.dist-pct { display: inline-block; min-width: 2.6em; }
+
+/* ─── Personal records (table; restacked on phones) ───────────────────── */
+
+.pr-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.pr-table th,
+.pr-table td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--bs-border-color-translucent, rgba(128,128,128,0.15));
+  vertical-align: middle;
+}
+.pr-table thead th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--bs-secondary-color);
+  border-bottom-color: var(--bs-border-color);
+  white-space: nowrap;
+}
+.pr-table tbody tr:last-child > * { border-bottom: 0; }
+.pr-table .pr-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pr-table tbody .pr-num { font-weight: 800; }
+.pr-table th.pr-ex { font-weight: 500; text-align: left; padding-left: 16px; }
+.pr-ex-inner { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pr-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pr-new-badge {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 2px 6px;
+  border-radius: var(--r-pill);
+  background: var(--bs-success-bg-subtle);
+  color: var(--bs-success-text-emphasis);
+  border: 1px solid var(--bs-success-border-subtle);
+}
+
+@media (max-width: 575.98px) {
+  .pr-table thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .pr-table, .pr-table tbody { display: block; }
+  .pr-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.75fr) minmax(0, 1fr) minmax(0, 1.1fr);
+    column-gap: 8px;
+    padding: 10px 12px 10px 16px;
+    border-bottom: 1px solid var(--bs-border-color-translucent, rgba(128,128,128,0.15));
+  }
+  .pr-table tbody tr:last-child { border-bottom: 0; }
+  .pr-table tbody th,
+  .pr-table tbody td { display: block; padding: 0; border: 0; }
+  .pr-table tbody th.pr-ex { grid-column: 1 / -1; padding: 0 0 6px; }
+  /* The name has the full row here, so wrap it instead of truncating, and let
+     values wrap inside their quarter column: at 200% text "55 lbs" no longer
+     fits on one line in a 390px card (WCAG 1.4.4 / 1.4.10). */
+  .pr-table .pr-name-text { white-space: normal; overflow-wrap: anywhere; }
+  .pr-table tbody td.pr-num { text-align: left; padding-left: 18px; white-space: normal; overflow-wrap: anywhere; }
+  .pr-table tbody td.pr-num ~ td.pr-num { padding-left: 0; }
+  /* Column name under each value — phones only. */
+  .pr-table tbody td::after {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    line-height: 1.2;
+    white-space: normal;
+    color: var(--bs-secondary-color);
+  }
+}
+
+/* ─── Consistency heatmap: 12px label floor ─────────────────────────────── */
+
+.heatmap-legend-cell { width: 12px; height: 12px; }
+#heatmap-grid:focus-visible { outline: 2px solid var(--pump-ink); outline-offset: 2px; }
+
+/* ─── Rest & Recovery ───────────────────────────────────────────────────── */
+
+.recovery-th-status,
+.recovery-td-status { text-align: right; }
+
+.recovery-name-cell { padding-left: 16px !important; }
+.recovery-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  line-height: 1.25;
+}
+.recovery-sub {
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+  margin-top: 2px;
+  padding-left: 18px; /* align under the name, past the swatch */
+}
+.recovery-na { color: var(--bs-secondary-color); }
+.rc-narrow { display: none; }
+
+.recovery-foot {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid var(--bs-border-color);
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color);
+}
+
+/* Dark theme: Bootstrap's *-text-emphasis on *-bg-subtle passes, but make the
+   neutral badge use body text so it isn't the faintest thing in the row. */
+.recovery-neutral { color: var(--bs-body-color); }
+
+/* ─── Weight log form ───────────────────────────────────────────────────── */
+
+.weight-date { max-width: 160px; }
+.weight-val { max-width: 140px; }
+
+/* Body-weight log pager: enabled reads as a live control (tinted ink fill),
+   disabled is visibly inert (dashed outline, muted text), not just a
+   slightly fainter outline. */
+.weight-pager-btn {
+  border: 1px solid var(--pump-ink);
+  color: var(--pump-ink);
+  background: color-mix(in srgb, var(--pump-ink) 10%, transparent);
+  font-weight: 600;
+  border-radius: var(--r-control);
+}
+.weight-pager-btn:hover:not(:disabled) {
+  background: var(--pump-fill);
+  border-color: var(--pump-fill);
+  color: #fff;
+}
+.weight-pager-btn:focus-visible { outline: 2px solid var(--pump-ink); outline-offset: 2px; }
+.weight-pager-btn:disabled {
+  border-style: dashed;
+  border-color: var(--bs-border-color);
+  color: var(--bs-secondary-color);
+  background: transparent;
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* ─── Phone layout ──────────────────────────────────────────────────────── */
+
+@media (max-width: 767.98px) {
+  .stats-nav { padding-top: 0.5rem; row-gap: 0.25rem; }
+  .stats-section-group { display: flex; width: 100%; margin-bottom: 0.15rem; }
+  .stats-section-btn { flex: 1 1 auto; padding-inline: 0.5rem; }
+  .stats-period-group { display: flex; width: 100%; }
+  .stats-seg-inline { display: inline-flex; width: auto; margin-bottom: 0; }
+  .stats-seg-inline .stats-section-btn { flex: 0 0 auto; padding-inline: 0.8rem; }
+  .stats-subtabs { width: 100%; }
+  .stats-subtabs .nav-item { flex: 1 1 auto; }
+  .stats-tabs-bar .page-tab-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 0.5rem 0.35rem;
+    font-size: 0.8125rem;
+  }
+  .stats-tabs-bar .page-tab-btn .bi { display: none; }
+}
+
+@media (max-width: 575.98px) {
+  .dist-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "name val" "track track";
+  }
+  .dist-name { grid-area: name; }
+  .dist-val { grid-area: val; }
+  .dist-track { grid-area: track; }
+
+  .rc-wide { display: none; }
+  .rc-narrow { display: inline; }
+  .recovery-td { padding: 10px 12px; }
+
+
+  .ex-picker { max-width: none; }
+
+  /* Twelve stacked controls before any data was too much on a phone: the
+     four period pills collapse to one select on a slim row beside the range. */
+  .stats-period-row .stats-period-group { display: none !important; }
+  .stats-period-select-wrap { display: block; }
+  .stats-period-row { padding-top: 0.5rem; min-height: 0; }
+}
+
+/* ─── Touch targets ─────────────────────────────────────────────────────── */
+
+@media (pointer: coarse) {
+  .stats-section-btn,
+  .stats-tabs-bar .page-tab-btn,
+  .stats-period-row .btn,
+  .stats-period-select,
+  .tab-content .btn,
+  .tab-content .form-control,
+  .tab-content .form-select,
+  .modal .btn,
+  .modal .form-control {
+    min-height: 44px;
+  }
+  .stats-period-row { min-height: calc(44px + 1.1rem); }
+  .stats-period-row .btn { display: inline-flex; align-items: center; padding-inline: 0.9rem; }
+  .del-set-button { min-width: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stats-section-btn { transition: none; }
+}
+
+/* Chart canvases sized by aspect ratio (stats.js chartAspect); cap on desktop. */
+.stats-chart { max-height: 340px; }
+
+/* Period delta: the base success/danger hues are ~2.7:1 on the light panel;
+   the *-text-emphasis tokens are AA in both themes. Direction is also carried
+   by the ▲/▼ glyph, not colour alone. */
+.weight-period-delta.is-loss { color: var(--bs-success-text-emphasis); }
+.weight-period-delta.is-gain { color: var(--bs-danger-text-emphasis); }
+
+.stats-note,
+.stats-empty,
+.stats-period-note,
+.recovery-foot { text-wrap: pretty; }
+
+/* HR "latest" tile: date the reading; dim it once it's over a week old. */
+.stat-asof {
+  font-size: 0.75rem;
+  color: var(--bs-secondary-color);
+  margin-top: 0.2rem;
+}
+.stat-tile.is-stale .stat-value { color: var(--bs-secondary-color); }
+.stat-tile.is-stale .stat-asof::after {
+  content: "Stale";
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+/* ─── Reflow at 320px / 200% text (WCAG 1.4.10) ─────────────────────────── */
+
+/* 12px floor for the shared small labels too (style.css sizes .stat-label and
+   .tbl-label at 0.72rem, 11.5px). Scoped to the tab content so the nav and
+   other pages are untouched; tiles already wrap these at 200% text. */
+.tab-content .stat-label,
+.tab-content .tbl-label { font-size: 0.75rem; }
+
+/* Stat tiles: rem padding doubles at 200% text and starved the three-up
+   wearable tiles to ~17px of content. Cap the padding by viewport width, and
+   let labels and values break inside the tile rather than spill out of it. */
+.tab-content .rounded-3.bg-body-secondary.p-3 { padding: min(1rem, 4vw) !important; }
+.tab-content .stat-label,
+.tab-content .stat-value,
+.tab-content .stat-name,
+.tab-content .stat-asof { overflow-wrap: break-word; hyphens: auto; min-width: 0; }
+/* Tiles reflow before words break: each wants ~9rem, so at 200% text a
+   two-up row becomes one tile per row instead of "PERFOR/MED". */
+.tab-content .row.g-2:has(.stat-label) > [class*="col-"] {
+  flex: 1 1 9rem;
+  width: auto;
+  max-width: 100%;
+}
+
+.panel-header { flex-wrap: wrap; }
+.panel-header .panel-subnote { min-width: 0; overflow-wrap: anywhere; }
+
+.weight-log { table-layout: fixed; }
+/* Row number column: room for "100." beside the ps-3 inset (em, so it scales
+   with text) and never split a number across lines. */
+.weight-log th:first-child { width: 4.25em; }
+.weight-log th:last-child { width: 3.5em; }
+.weight-log th,
+.weight-log td { white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+.weight-log td:first-child { overflow-wrap: normal; }
+
+@media (max-width: 575.98px) {
+  /* Recovery rows become flex rows: name block + status badge, wrapping. */
+  .recovery-tbl thead {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+  .recovery-tbl, .recovery-tbl tbody { display: block; width: 100%; }
+  .recovery-tbl tr.recovery-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 8px;
+    row-gap: 4px;
+    border-bottom: 1px solid var(--bs-border-color-translucent, rgba(128,128,128,0.15));
+  }
+  .recovery-tbl tr.recovery-row:last-child { border-bottom: 0; }
+  .recovery-tbl td.recovery-td { border-bottom: 0; }
+  .recovery-tbl td.recovery-name-cell { flex: 1 1 12rem; min-width: 0; }
+  .recovery-tbl td.recovery-td-status { flex: 0 0 auto; padding-left: 16px; }
+  .recovery-name { overflow-wrap: anywhere; }
+}
+
+.cardio-log { table-layout: fixed; }
+.cardio-log th,
+.cardio-log td { white-space: normal; overflow-wrap: anywhere; }
+
+/* The tab bar stops pinning when it would cover too much: on short (landscape)
+   screens, and when common.js measures it as too tall (is-unstuck). */
+.stats-tabs-bar.is-unstuck { position: static; }
+@media (max-height: 500px) {
+  .stats-tabs-bar { position: static; }
+}
+.note-more > summary { cursor: pointer; }
+@media (pointer: coarse) { .note-more > summary { min-height: 44px; padding-block: 12px; } }

@@ -1,71 +1,77 @@
 {{ define "admin.html" }}
-<!doctype html>
-<html lang="en" data-bs-theme="dark">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>PUMP — Admin</title>
-<link rel="stylesheet" type="text/css" href="/fs/public/css/wall.css">
-<link rel="stylesheet" type="text/css" href="/fs/public/css/admin.css">
-</head>
-<body class="admin">
+{{ template "page-head" . }}
+    <link rel="stylesheet" type="text/css" href="{{ asset "css/pages.css" }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset "css/admin.css" }}">
+{{ template "page-body" . }}
+<div class="admin">
+<div class="container-xl admin-top">
+  <h1 class="page-title">CV Admin</h1>
+  <span class="admin-build">build {{ .Version }}</span>
+</div>
 
-<header class="admin-header">
-  <h1>PUMP CV Admin</h1>
-  <span class="admin-build">build: {{ .Version }}</span>
-  <a class="admin-link" href="/">↳ today</a>
-  <a class="admin-link" href="/wall/">↳ wall</a>
-  <a class="admin-link" href="/health/">↳ health</a>
-  <a class="admin-link" href="/stats/">↳ stats</a>
-  <a class="admin-link" href="/config/">↳ settings</a>
-</header>
+<div class="admin-tabs-wrap">
+<div class="container-xl">
+<div class="admin-tabs" role="tablist" aria-label="Admin sections">
+  <button type="button" class="admin-tab is-active" role="tab" id="tab-state" aria-controls="pane-state" aria-selected="true" data-tab="state">Pipeline state</button>
+  <button type="button" class="admin-tab" role="tab" id="tab-metrics" aria-controls="pane-metrics" aria-selected="false" tabindex="-1" data-tab="metrics">Metrics</button>
+  <button type="button" class="admin-tab" role="tab" id="tab-thresholds" aria-controls="pane-thresholds" aria-selected="false" tabindex="-1" data-tab="thresholds">Thresholds</button>
+  <button type="button" class="admin-tab" role="tab" id="tab-prototypes" aria-controls="pane-prototypes" aria-selected="false" tabindex="-1" data-tab="prototypes">Prototypes</button>
+  <button type="button" class="admin-tab" role="tab" id="tab-snapshots" aria-controls="pane-snapshots" aria-selected="false" tabindex="-1" data-tab="snapshots">Snapshots</button>
+  <button type="button" class="admin-tab" role="tab" id="tab-cameras" aria-controls="pane-cameras" aria-selected="false" tabindex="-1" data-tab="cameras">Cameras</button>
+  <button type="button" class="admin-tab" role="tab" id="tab-hsv" aria-controls="pane-hsv" aria-selected="false" tabindex="-1" data-tab="hsv">Plate HSV</button>
+</div>
+</div>
+</div>
 
-<nav class="admin-tabs">
-  <button class="admin-tab is-active" data-tab="state">Pipeline state</button>
-  <button class="admin-tab" data-tab="metrics">Metrics</button>
-  <button class="admin-tab" data-tab="thresholds">Thresholds</button>
-  <button class="admin-tab" data-tab="prototypes">Prototypes</button>
-  <button class="admin-tab" data-tab="snapshots">Snapshots</button>
-  <button class="admin-tab" data-tab="cameras">Cameras</button>
-  <button class="admin-tab" data-tab="hsv">Plate HSV</button>
-</nav>
-
-<main class="admin-body">
-  <section class="admin-pane is-active" data-pane="state">
+<div class="container-xl admin-body">
+  <section class="admin-pane is-active" data-pane="state" role="tabpanel" id="pane-state" aria-labelledby="tab-state" tabindex="0">
     <h2>Live pipeline state</h2>
-    <pre class="admin-json" id="paneState">loading…</pre>
+    <pre class="admin-json" id="paneState" aria-live="off">Loading…</pre>
   </section>
-  <section class="admin-pane" data-pane="metrics">
+  <section class="admin-pane" data-pane="metrics" role="tabpanel" id="pane-metrics" aria-labelledby="tab-metrics" tabindex="0">
     <h2>Metrics</h2>
-    <pre class="admin-json" id="paneMetrics">loading…</pre>
+    <pre class="admin-json" id="paneMetrics">Loading…</pre>
   </section>
-  <section class="admin-pane" data-pane="thresholds">
+  <section class="admin-pane" data-pane="thresholds" role="tabpanel" id="pane-thresholds" aria-labelledby="tab-thresholds" tabindex="0">
     <h2>Tunable thresholds</h2>
     <p class="admin-muted">Edits hot-reload pump-cv (no restart needed).</p>
-    <div id="paneThresholds">loading…</div>
+    <div id="paneThresholds">Loading…</div>
   </section>
-  <section class="admin-pane" data-pane="prototypes">
+  <section class="admin-pane" data-pane="prototypes" role="tabpanel" id="pane-prototypes" aria-labelledby="tab-prototypes" tabindex="0">
     <h2>Exercise prototypes</h2>
     <p class="admin-muted">Reference clips fed into the DTW classifier.</p>
-    <div id="panePrototypes">loading…</div>
+    <div id="panePrototypes">Loading…</div>
   </section>
-  <section class="admin-pane" data-pane="snapshots">
+  <section class="admin-pane" data-pane="snapshots" role="tabpanel" id="pane-snapshots" aria-labelledby="tab-snapshots" tabindex="0">
     <h2>Per-set debug snapshots</h2>
-    <p class="admin-muted">One PNG saved by pump-cv at each set close — annotated skeleton + caption. Useful for spotting CV mistakes after the fact.</p>
-    <div id="paneSnapshots">loading…</div>
+    <p class="admin-muted">One PNG saved by pump-cv at each set close, with the annotated skeleton and a caption. Useful for spotting CV mistakes after the fact.</p>
+    <div id="paneSnapshots">Loading…</div>
   </section>
-  <section class="admin-pane" data-pane="cameras">
+  <section class="admin-pane" data-pane="cameras" role="tabpanel" id="pane-cameras" aria-labelledby="tab-cameras" tabindex="0">
     <h2>Cameras</h2>
-    <div id="paneCameras">loading…</div>
+    <div id="paneCameras">Loading…</div>
   </section>
-  <section class="admin-pane" data-pane="hsv">
+  <section class="admin-pane" data-pane="hsv" role="tabpanel" id="pane-hsv" aria-labelledby="tab-hsv" tabindex="0">
     <h2>Plate HSV calibration</h2>
-    <p class="admin-muted">Upload a photo of your loaded bar (or any frame containing plates) and tune the HSV bounds — the mask updates live. Once happy, copy the values into <code>pump_cv.weight.plate_color.PLATE_COLORS</code>.</p>
-    <div id="paneHsv">loading…</div>
+    <p class="admin-muted">Upload a photo of your loaded bar (or any frame containing plates) and tune the HSV bounds; the mask updates live. Once happy, copy the values into <code>pump_cv.weight.plate_color.PLATE_COLORS</code>.</p>
+    <div id="paneHsv">Loading…</div>
   </section>
-</main>
+  <section class="admin-setup" aria-labelledby="setupHeading">
+    <h2 id="setupHeading">Server setup</h2>
+    <p class="admin-muted">These come from the PUMP container environment and are read at startup; change them there and restart PUMP. End-user pages describe these in plain language only.</p>
+    <dl>
+      <dt>PUMP_CV_URL</dt><dd>Address of the pump-cv camera service. Unset means camera auto-logging and this page's live views are unavailable.</dd>
+      <dt>PUSHOVER_USER_KEY<br>PUSHOVER_APP_TOKEN</dt><dd>Pushover credentials for notifications. Never editable or shown in the web UI.</dd>
+      <dt>PAGESTEP</dt><dd>Default for Settings › Items per page.</dd>
+      <dt>DISPLAY_DAYS</dt><dd>Default for Settings › Workout history that loads instantly.</dd>
+    </dl>
+  </section>
+</div>
+</div>
 
-<script src="/fs/public/js/admin.js"></script>
-</body>
-</html>
+<script>document.title = "CV Admin · PUMP";</script>
+<script src="{{ asset "js/dialog.js" }}"></script>
+<script src="{{ asset "js/admin.js" }}"></script>
+
+{{ template "footer.html" }}
 {{ end }}

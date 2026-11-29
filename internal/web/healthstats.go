@@ -100,8 +100,10 @@ func aggregateHealth(recs []models.HealthRecord) models.HealthStats {
 		// Resting HR proxy: when a source only exports raw heart_rate (no
 		// dedicated resting_heart_rate samples), use the day's minimum as a
 		// resting estimate so the Resting HR tile/line aren't perpetually
-		// blank. A real resting_heart_rate record for the day always wins.
-		if _, ok := restingByDay[d]; !ok {
+		// blank. Only from a day with enough readings to include rest: the
+		// minimum of one daytime sample (a lone 103 bpm) isn't a resting
+		// rate. A real resting_heart_rate record for the day always wins.
+		if _, ok := restingByDay[d]; !ok && len(vs) >= minRestingProxySamples {
 			restingByDay[d] = []float64{mn}
 		}
 	}
@@ -178,6 +180,10 @@ func sumSnapshots(m map[int64]float64) float64 {
 	}
 	return s
 }
+
+// minRestingProxySamples is how many raw heart-rate readings a day needs
+// before its minimum is used as a resting estimate (about one an hour).
+const minRestingProxySamples = 24
 
 func sortByDate(s []models.DayValue) {
 	sort.Slice(s, func(i, j int) bool { return s[i].Date < s[j].Date })
