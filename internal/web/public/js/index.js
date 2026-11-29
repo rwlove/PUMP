@@ -83,7 +83,7 @@ function saveStatus(state, text, err, onRow) {
     var s = document.getElementById('saveStatus');
     if (!s) return;
     // While Mark complete runs, saves under it are part of completing.
-    if (window._completing && state === 'saving') text = 'Completing…';
+    if (window._completing && (state === 'saving' || state === 'saved')) { state = 'saving'; text = 'Completing…'; }
     s.className = 'save-status' + (state ? ' ' + state : '');
     s.dataset.inflight = '';
     // A failure on one row is reported on that row (with Retry) and in the

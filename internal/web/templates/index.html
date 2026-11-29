@@ -620,7 +620,10 @@
     // past it. Retry completes the day once it's in.
     // stopped puts the button back and says why the day wasn't completed,
     // with Retry: never left on "Completing…".
-    var stopped = function(why, err) {
+    // viaDialog: stopped over the day's sets (one didn't save, needs a number,
+    // or is still saving), so Retry asks again (the dialog lists them and
+    // offers completing without) rather than completing past them unasked.
+    var stopped = function(why, err, viaDialog) {
       window._completing = false;
       if (mcb) { mcb.disabled = false; mcb.textContent = 'Mark complete → ' + (mcb.getAttribute('data-next') || ''); }
       saveStatus('error', 'Plan didn\'t advance', err);
@@ -628,7 +631,7 @@
       // (Only claimed when there are logged sets to speak of.)
       var nLogged = document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length;
       if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete and the plan didn\'t advance. ' + why + (nLogged ? ' Your logged sets are saved.' : '');
-      setRetryAction(function() { doMarkComplete(date, sessionID); });
+      setRetryAction(viaDialog ? function() { markCompleteQueue(); } : function() { doMarkComplete(date, sessionID); });
     };
     var advance = function() {
       // Name the real cause (the server's status, or no connection), and say
@@ -654,9 +657,25 @@
       var still = (typeof _createsInFlight === 'object') ? Object.keys(_createsInFlight) : [];
       if (still.length) {
         var whyS = still.length === 1 ? '1 set is still saving; try again once it has saved.' : still.length + ' sets are still saving; try again once they have saved.';
-        stopped(whyS);
+        stopped(whyS, null, true);
         var liveS = document.getElementById('reorderStatus');
         if (liveS) { liveS.textContent = ''; requestAnimationFrame(function() { liveS.textContent = whyS; }); }
+        // When they answer, the banner says how they went (it would
+        // otherwise go on saying "still saving").
+        var shownText = document.querySelector('#saveErrorBanner .save-error-text');
+        var stopText = shownText ? shownText.textContent : '';
+        Promise.all(still.map(function(k) { return Promise.resolve(_createsInFlight[k]).catch(function() {}); })).then(function() {
+          var tt = document.querySelector('#saveErrorBanner .save-error-text');
+          var bn = document.getElementById('saveErrorBanner');
+          if (!tt || !bn || bn.hidden || tt.textContent !== stopText) return;
+          var bad = Array.prototype.filter.call(document.querySelectorAll('#todayEx .workout-entry.entry-save-failed'),
+            function(e) { return e.dataset.pid && still.indexOf(e.dataset.pid) !== -1; }).length;
+          var whyN = bad ? (bad === 1 ? '1 set didn\'t save; retry it, then mark complete.' : bad + ' sets didn\'t save; retry them, then mark complete.')
+                         : (still.length === 1 ? 'That set has saved now; Retry to mark the day complete.' : 'Those sets have saved now; Retry to mark the day complete.');
+          stopped(whyN, null, true);
+          var liveN = document.getElementById('reorderStatus');
+          if (liveN) { liveN.textContent = ''; requestAnimationFrame(function() { liveN.textContent = whyN; }); }
+        });
         return;
       }
       var touched = Array.prototype.filter.call(
@@ -676,7 +695,7 @@
       var why = left.length
         ? (n === 1 ? '1 edited set needs a number.' : n + ' edited sets need a number.')
         : (n === 1 ? '1 set didn\'t save; retry it, then mark complete.' : n + ' sets didn\'t save; retry them, then mark complete.');
-      stopped(why);
+      stopped(why, null, true);
       var live = document.getElementById('reorderStatus');
       if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = why; }); }
       if (left.length) {

@@ -283,7 +283,7 @@ function voltraArm(entry) {
             if (!entry.isConnected) return;
             // Numbers changed while it saved: not armed with them unasked.
             if (voltraSetId(entry) && typeof rowNums === 'function' && rowNums(entry) !== numsAtArm) {
-                voltraFlash(entry, 'Changed while saving: tap again to set the trainer.');
+                voltraStickyNote(entry, 'Changed while saving, so the trainer wasn\'t set. Tap again to set it.');
                 return;
             }
             if (voltraSetId(entry)) voltraArm(entry);
@@ -401,7 +401,7 @@ function voltraToggleLoad(entry) {
             // blanked): the set is logged, but the trainer isn't loaded with
             // a weight that wasn't tapped. Load again loads it.
             if (voltraSetId(entry) && typeof rowNums === 'function' && rowNums(entry) !== numsAtTap) {
-                voltraFlash(entry, 'Changed while saving: tap Load to put it on the trainer.');
+                voltraStickyNote(entry, 'Changed while saving, so the trainer wasn\'t loaded. Tap Load to put ' + voltraWeight(entry) + ' lb on it.');
                 return;
             }
             if (voltraSetId(entry)) {
@@ -707,6 +707,22 @@ function voltraFailureWhy(e, wantLoad) {
     if (/failed to fetch|networkerror|load failed/i.test(msg) || !msg) return what + ': couldn\'t reach PUMP. Check the connection, then retry.';
     if (/HTTP 5\d\d/.test(msg)) return what + ': PUMP had a problem. Retry in a moment.';
     return what + ': ' + msg.replace(/\bLOAD\b/g, 'Load') + '. Retry when ready.';
+}
+
+// voltraStickyNote is a plain note on the row that stays until Load is
+// tapped again (voltraToggleLoad clears it) or the row is edited, and is
+// announced once.
+function voltraStickyNote(entry, msg) {
+    var old = entry.querySelector('.voltra-note');
+    if (old) old.remove();
+    var note = document.createElement('div');
+    note.className = 'voltra-note small text-body-secondary';
+    note.textContent = msg;
+    (entry.querySelector('.entry-body') || entry).appendChild(note);
+    var drop = function() { if (note.parentNode) note.remove(); entry.removeEventListener('input', drop); };
+    entry.addEventListener('input', drop);
+    var live = document.getElementById('reorderStatus');
+    if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = msg; }); }
 }
 
 function voltraMarkFailed(entry, text, retry, undoable) {
