@@ -632,6 +632,12 @@
       var nLogged = document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length;
       if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete and the plan didn\'t advance. ' + why + (nLogged ? ' Your logged sets are saved.' : '');
       setRetryAction(viaDialog ? function() { markCompleteQueue(); } : function() { doMarkComplete(date, sessionID); });
+      // The disabled button had focus (it fell to the page): it goes to Retry.
+      var ae = document.activeElement;
+      if (!ae || ae === document.body || ae === mcb) {
+        var rb = document.querySelector('#saveErrorBanner .entry-error-retry');
+        if (rb && !document.getElementById('saveErrorBanner').hidden) rb.focus({ preventScroll: false });
+      }
     };
     var advance = function() {
       // Name the real cause (the server's status, or no connection), and say
@@ -640,7 +646,13 @@
         stopped(saveFailureWhy(err).replace(/saving it/, 'marking the day complete'), err);
       };
       fetch('/plan/advance/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
-        .then(function(r) { if (r.ok) location.reload(); else failed(new Error('HTTP ' + r.status)); }, failed);
+        .then(function(r) {
+          if (!r.ok) { failed(new Error('HTTP ' + r.status)); return; }
+          // Completed: the reload mustn't stop to ask about leaving (Stay
+          // would strand the page on "Completing…").
+          window._dayAdvanced = true;
+          location.reload();
+        }, failed);
     };
     // Deletes still pending from earlier get one more try first (they are
     // also kept across the reload, so nothing is lost if this one fails).
@@ -690,6 +702,16 @@
           return !e.dataset.setId && !newSetProblem(e) &&
             (e.dataset.touched === 'true' || (e.dataset.pid && waited.indexOf(e.dataset.pid) !== -1));
         });
+      // Another day is shown by now: the day being completed is read from
+      // its kept suggestions instead.
+      var shownNow = (document.getElementById('formDate') || {}).value || '';
+      if (shownNow !== date && typeof readStoredPrefills === 'function') {
+        var awayBad = readStoredPrefills(date).filter(function(p) { return p.failed && (p.touched || (p.pid && waited.indexOf(p.pid) !== -1)); }).length;
+        if (awayBad) {
+          stopped(awayBad === 1 ? '1 set didn\'t save; retry it on ' + fmtDate(date) + ', then mark complete.' : awayBad + ' sets didn\'t save; retry them on ' + fmtDate(date) + ', then mark complete.', null, true);
+          return;
+        }
+      }
       if (!left.length && !unsaved.length) { advance(); return; }
       var n = left.length || unsaved.length;
       var why = left.length
@@ -720,7 +742,12 @@
         new Promise(function(r) { setTimeout(r, left); }),
       ]).then(function() { return waitCreates(deadline); });
     };
-    Promise.all([retryDeletes, flush]).then(function() { return waitCreates(Date.now() + 15000); }, function() { return waitCreates(Date.now() + 15000); })
+    // One 15 s budget from the press, covering the flush and delete retries
+    // too (a flush's own create, still out at the cap, is "still saving").
+    var deadline = Date.now() + 15000;
+    var cap = new Promise(function(r) { setTimeout(r, 15000); });
+    Promise.race([Promise.all([retryDeletes, flush]).catch(function() {}), cap])
+      .then(function() { return waitCreates(deadline); })
       .then(guarded, guarded);
   }
   // completionForDate returns the completion binding for a day, or null.

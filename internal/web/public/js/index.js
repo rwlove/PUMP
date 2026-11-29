@@ -302,6 +302,7 @@ function settleSaveStatus() {
 
 // Leaving the page while something is unsaved loses it: ask first.
 window.addEventListener('beforeunload', function(e) {
+    if (window._dayAdvanced) return;
     if (unsavedOnPage()) {
         e.preventDefault();
         e.returnValue = '';
@@ -418,7 +419,7 @@ function refreshIdleStatus() {
         // and redrawn): not "All saved" until it's answered.
         s.className = 'save-status saving';
         s.dataset.inflight = '1';
-        s.textContent = 'Saving…';
+        s.textContent = window._completing ? 'Completing…' : 'Saving…';
     } else if (logged) {
         s.className = 'save-status idle';
         // Another day still has something unsaved (its note says which): this
@@ -2373,8 +2374,25 @@ var _removedCreates = {};
 function sendOffscreenEdit(day, sid, sent, mine) {
     sid = String(sid);
     var fe = readFailedEdits(day);
-    fe[sid] = { weight: mine.weight, reps: mine.reps, added: mine.addedWeight, msg: '' };
+    // Blank or invalid (the same rules as an edit on screen): kept for the
+    // day, unsent, and named on the day shown; its row asks for the number
+    // when that day is shown again. A blank weight would save as 0 lb.
+    var bw = sent.AddedWeight !== undefined;
+    var r = mine.reps, w = mine.weight;
+    var bad = (r === '' || r == null || isNaN(+r) || +r < 0) ? 'Enter the reps to save this change.'
+        : ((!bw && (w === '' || w == null)) || isNaN(+(w || 0)) || +(w || 0) < 0) ? 'Enter the weight to save this change.' : '';
+    fe[sid] = { weight: w, reps: r, added: mine.addedWeight, msg: bad };
     writeFailedEdits(day, fe);
+    if (bad) {
+        var shownB = (document.getElementById('formDate') || {}).value || '';
+        if (shownB !== day) {
+            var luB = getLeftUnsaved(), sameB = luB && luB.day === day;
+            setLeftUnsaved({ day: day, sets: sameB ? (luB.sets != null ? luB.sets : luB.n || 0) : 0, changes: Math.max(1, sameB ? (luB.changes || 0) : 0) });
+            syncLeftUnsaved(shownB);
+        }
+        settleSaveStatus();
+        return;
+    }
     var body = { Name: sent.Name, Weight: mine.weight || '0', Reps: parseInt(mine.reps, 10) || 0, Note: sent.Note || '' };
     if (sent.AddedWeight !== undefined) body.AddedWeight = (mine.addedWeight === undefined || mine.addedWeight === '') ? '0' : mine.addedWeight;
     _patchInFlight[sid] = (_patchInFlight[sid] || 0) + 1;
@@ -2424,9 +2442,9 @@ function maxKnownSetId() {
 }
 // landedSetFor finds the set a ✓ that was out at a reload made: on its day,
 // with its numbers, newer than baseMax, not made by another known ✓.
-function landedSetFor(day, name, weight, reps, baseMax) {
+function landedSetFor(day, name, weight, reps, baseMax, sets) {
     var known = knownCreates(), base = parseInt(baseMax, 10) || 0;
-    var hit = (window._allSets || []).find(function(x) {
+    var hit = (sets || window._allSets || []).find(function(x) {
         return x.Date === day && x.Name === name && x.ID > base && known.indexOf(x.ID) === -1 &&
             Number(x.Weight) === Number(weight || 0) && Number(x.Reps) === (parseInt(reps, 10) || 0);
     });
@@ -2445,27 +2463,50 @@ function forgetRemovedCreate(pid) {
     var m = readRemovedCreates();
     if (m[pid]) { delete m[pid]; writeRemovedCreates(m); }
 }
-function resolveRemovedCreates(day) {
+function resolveRemovedCreates(day, sets) {
     var m = readRemovedCreates(), changed = false;
     Object.keys(m).forEach(function(pid) {
         var r = m[pid];
         if (r.day !== day || _createsInFlight[pid]) return;
-        var hit = landedSetFor(day, r.name, r.weight, r.reps, r.baseMax);
+        var hit = landedSetFor(day, r.name, r.weight, r.reps, r.baseMax, sets);
         if (hit) { addKnownCreate(hit); deleteSetByIdShown(hit, r.name, day); }
         delete m[pid]; changed = true;
     });
     if (changed) writeRemovedCreates(m);
 }
+// Removals left by the page before a reload are settled as soon as the page
+// is back (each day's server copy is fetched), not on some later visit to
+// that day, when a set made elsewhere could match.
+window.addEventListener('load', function() {
+    var m = readRemovedCreates();
+    var days = {};
+    Object.keys(m).forEach(function(pid) { if (!_createsInFlight[pid] && m[pid].day) days[m[pid].day] = true; });
+    Object.keys(days).forEach(function(day) {
+        fetch('/api/sets?date=' + encodeURIComponent(day))
+            .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+            .then(function(list) { resolveRemovedCreates(day, Array.isArray(list) ? list : []); })
+            .catch(function() {});
+    });
+});
+
 // deleteSetByIdShown deletes a set the page never drew (removed while it
 // was saving). If that fails on the day shown, the day is redrawn so the
 // set appears with its "not deleted" mark and Retry.
 function deleteSetByIdShown(id, name, day) {
     var check = function() {
         var shown = (document.getElementById('formDate') || {}).value || '';
-        if (_failedDeletes[String(id)] && shown === day && !rowBySetId(id)) {
-            persistUncommittedPrefills();
-            setFormContent(window._allSets, day);
+        if (!(_failedDeletes[String(id)] && shown === day && !rowBySetId(id))) return;
+        // Not under a number being typed: redrawn once focus leaves the log.
+        var log = document.getElementById('todayEx');
+        if (log && log.contains(document.activeElement)) {
+            var later = function() {
+                setTimeout(function() { if (!log.contains(document.activeElement)) { log.removeEventListener('focusout', later); check(); } }, 700);
+            };
+            log.addEventListener('focusout', later);
+            return;
         }
+        persistUncommittedPrefills();
+        setFormContent(window._allSets, day);
     };
     return deleteSetById(id, { name: name, day: day }).then(check, check);
 }
