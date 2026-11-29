@@ -8,37 +8,109 @@
 (function() {
   'use strict';
 
-  // ─── Tab switching ─────────────────────────────────────────────────
-  const tabs = document.querySelectorAll('.admin-tab');
+  // ─── Tab switching (WAI-ARIA tabs: arrow keys, Home/End) ───────────
+  const tabs = Array.from(document.querySelectorAll('.admin-tab'));
   const panes = document.querySelectorAll('.admin-pane');
   const loaders = {};   // tab name → load function (called on first activation)
   const loaded = {};
 
-  function activate(name) {
-    tabs.forEach(t => t.classList.toggle('is-active', t.dataset.tab === name));
+  function activate(name, focus) {
+    tabs.forEach(t => {
+      const on = t.dataset.tab === name;
+      t.classList.toggle('is-active', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+      if (on && focus) t.focus();
+    });
     panes.forEach(p => p.classList.toggle('is-active', p.dataset.pane === name));
     if (loaders[name] && !loaded[name]) {
       loaded[name] = true;
       try { loaders[name](); } catch (e) { console.error(e); }
     }
   }
-  tabs.forEach(t => t.addEventListener('click', () => activate(t.dataset.tab)));
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => activate(t.dataset.tab));
+    t.addEventListener('keydown', e => {
+      let j = null;
+      if (e.key === 'ArrowRight') j = (i + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') j = (i - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') j = 0;
+      else if (e.key === 'End') j = tabs.length - 1;
+      if (j === null) return;
+      e.preventDefault();
+      activate(tabs[j].dataset.tab, true);
+    });
+  });
 
   // ─── Helpers ───────────────────────────────────────────────────────
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
   async function cvFetch(path, opts) {
     const r = await fetch('/api/cv' + path, opts);
     if (!r.ok) {
       const text = await r.text().catch(() => '');
-      throw new Error('HTTP ' + r.status + ' ' + text);
+      let detail = '';
+      try { detail = JSON.parse(text).error || ''; } catch (_) { detail = text.slice(0, 200); }
+      const err = new Error(detail || ('HTTP ' + r.status));
+      err.status = r.status;
+      err.detail = detail;
+      throw err;
     }
     const ct = r.headers.get('Content-Type') || '';
     return ct.includes('json') ? r.json() : r.text();
   }
 
+  // explain turns a failed pump-cv call into a sentence and a next step.
+  function explain(e) {
+    const st = e && e.status;
+    const detail = (e && e.detail) || '';
+    if (/PUMP_CV_URL is not configured/i.test(detail)) {
+      return { title: 'The camera service isn’t connected to PUMP.',
+               next: 'Set PUMP_CV_URL in the PUMP container environment to the pump-cv address, then restart PUMP.' };
+    }
+    if (st === 502 || st === 503 || st === 504) {
+      return { title: 'pump-cv isn’t responding.',
+               next: 'Check that the pump-cv pod is running and healthy. This page retries automatically.' };
+    }
+    if (st === 404) {
+      return { title: 'This pump-cv version doesn’t provide this view.',
+               next: 'Update pump-cv to a release that includes it.' };
+    }
+    if (!st) {
+      return { title: 'Couldn’t reach PUMP.',
+               next: 'Check your network connection; this page retries automatically.' };
+    }
+    return { title: 'pump-cv returned an error (HTTP ' + st + ').',
+             next: 'See the pump-cv logs for details.' };
+  }
+
+  // showError renders a readable error card in place of the pane content.
+  // For the live <pre> panes the card goes beside the <pre> (hidden while
+  // failing) so the next successful poll can restore it via clearError.
   function showError(el, e) {
-    el.innerHTML = '<div class="admin-stub">pump-cv unavailable: ' +
-                   String(e.message || e).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])) +
-                   '</div>';
+    const x = explain(e);
+    const html = '<div class="admin-stub" role="alert"><strong>' + esc(x.title) + '</strong> ' +
+                 esc(x.next) +
+                 (e && e.detail ? '<div class="admin-stub-detail">Details: ' + esc(e.detail) + '</div>' : '') +
+                 '</div>';
+    if (el.tagName === 'PRE') {
+      let card = el.previousElementSibling;
+      if (!card || !card.classList.contains('admin-error-slot')) {
+        card = document.createElement('div');
+        card.className = 'admin-error-slot';
+        el.parentNode.insertBefore(card, el);
+      }
+      card.innerHTML = html;
+      el.hidden = true;
+    } else {
+      el.innerHTML = html;
+    }
+  }
+  function clearError(el) {
+    const card = el.previousElementSibling;
+    if (card && card.classList.contains('admin-error-slot')) card.remove();
+    el.hidden = false;
   }
 
   // ─── Pipeline state (live, polled) ─────────────────────────────────
@@ -47,6 +119,7 @@
     async function tick() {
       try {
         const data = await cvFetch('/api/v1/state');
+        clearError(el);
         el.textContent = JSON.stringify(data, null, 2);
       } catch (e) { showError(el, e); }
     }
@@ -60,6 +133,7 @@
     async function tick() {
       try {
         const text = await cvFetch('/metrics');
+        clearError(el);
         el.textContent = text;
       } catch (e) { showError(el, e); }
     }
@@ -84,10 +158,11 @@
         const value = key.split('.').reduce((o, k) => o && o[k], cfg);
         const row = document.createElement('div');
         row.className = 'admin-slider-row';
+        const id = 'thr-' + key.replace(/[^a-z0-9]+/gi, '-');
         row.innerHTML = `
-          <label>${label}</label>
-          <input type="range" min="${min}" max="${max}" step="${step}" value="${value}">
-          <span class="value">${value}</span>
+          <label for="${id}">${esc(label)}</label>
+          <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${esc(value)}">
+          <output class="value" for="${id}">${esc(value)}</output>
         `;
         const input = row.querySelector('input');
         const span  = row.querySelector('.value');
@@ -110,13 +185,20 @@
             body: JSON.stringify(updated),
           });
           saveBtn.disabled = true;
+          status.innerHTML = '';
           saveBtn.textContent = 'Applied ✓';
           setTimeout(() => saveBtn.textContent = 'Apply (hot-reload)', 2000);
         } catch (e) {
-          saveBtn.textContent = 'Failed: ' + e.message;
+          saveBtn.textContent = 'Apply (hot-reload)';
+          saveBtn.disabled = false;
+          showError(status, e);
+          status.querySelector('.admin-stub').insertAdjacentText('afterbegin', 'Thresholds not applied. ');
         }
       });
       el.appendChild(saveBtn);
+      const status = document.createElement('div');
+      status.className = 'admin-save-status';
+      el.appendChild(status);
     }).catch(e => showError(el, e));
   };
 
@@ -126,28 +208,31 @@
     function render() {
       cvFetch('/api/v1/prototypes').then(list => {
         if (!list.length) {
-          el.innerHTML = '<div class="admin-muted">No prototypes recorded yet.</div>';
+          el.innerHTML = '<div class="admin-empty">No prototypes recorded yet. Record a reference clip from an exercise’s edit page in the Library.</div>';
           return;
         }
         el.innerHTML = '<div class="admin-list">' + list.map(p => `
-          <div class="admin-list-row" data-path="${p.path}">
+          <div class="admin-list-row" data-path="${esc(p.path)}">
             <div>
-              <div class="name">${p.exercise_name}</div>
-              <div class="meta">${p.frames} frames · from ${p.source_clip || '(unknown)'}</div>
+              <div class="name">${esc(p.exercise_name)}</div>
+              <div class="meta">${esc(p.frames)} frames · from ${esc(p.source_clip || '(unknown)')}</div>
             </div>
-            <div class="meta">${p.path}</div>
-            <button class="danger" data-action="delete">Delete</button>
+            <div class="meta admin-path">${esc(p.path)}</div>
+            <button type="button" class="danger" data-action="delete" aria-label="Delete prototype ${esc(p.exercise_name)}">Delete</button>
           </div>
         `).join('') + '</div>';
         el.querySelectorAll('button[data-action="delete"]').forEach(btn => {
           btn.addEventListener('click', async () => {
-            const path = btn.closest('.admin-list-row').dataset.path;
-            if (!confirm('Delete prototype ' + path + '?')) return;
+            const row = btn.closest('.admin-list-row');
+            const path = row.dataset.path;
+            const name = row.querySelector('.name').textContent;
+            const yes = await pumpConfirm({ title: 'Delete this reference clip for ' + name + '?', body: 'pump-cv stops using it to recognise the exercise. This cannot be undone.', confirmLabel: 'Delete clip', danger: true });
+            if (!yes) return;
             try {
               await cvFetch('/api/v1/prototypes?path=' + encodeURIComponent(path),
                             { method: 'DELETE' });
               render();
-            } catch (e) { alert('Delete failed: ' + e.message); }
+            } catch (e) { const x = explain(e); pumpAlert({ title: 'Prototype not deleted', body: x.title + ' ' + x.next }); }
           });
         });
       }).catch(e => showError(el, e));
@@ -160,13 +245,13 @@
     const el = document.getElementById('paneSnapshots');
     cvFetch('/api/v1/snapshots').then(list => {
       if (!list.length) {
-        el.innerHTML = '<div class="admin-muted">No snapshots saved yet.</div>';
+        el.innerHTML = '<div class="admin-empty">No snapshots saved yet. pump-cv saves one each time it closes a set.</div>';
         return;
       }
       el.innerHTML = '<div class="admin-gallery">' + list.map(s => `
-        <a class="admin-gallery-tile" href="/api/cv/api/v1/snapshots/${encodeURIComponent(s.path)}" target="_blank">
-          <img src="/api/cv/api/v1/snapshots/${encodeURIComponent(s.path)}" alt="${s.path}" loading="lazy">
-          <div class="caption">${s.path}</div>
+        <a class="admin-gallery-tile" href="/api/cv/api/v1/snapshots/${encodeURIComponent(s.path)}" target="_blank" rel="noopener">
+          <img src="/api/cv/api/v1/snapshots/${encodeURIComponent(s.path)}" alt="Set snapshot ${esc(s.path)}" loading="lazy" width="220" height="140">
+          <div class="caption">${esc(s.path)}</div>
         </a>
       `).join('') + '</div>';
     }).catch(e => showError(el, e));
@@ -178,16 +263,16 @@
     function tick() {
       cvFetch('/api/v1/cameras').then(data => {
         if (!data.length) {
-          el.innerHTML = '<div class="admin-muted">No cameras registered. (pump-cv may not have started a pose source yet.)</div>';
+          el.innerHTML = '<div class="admin-empty">No cameras registered. pump-cv may still be starting its pose source; this list refreshes every 5 seconds.</div>';
           return;
         }
         el.innerHTML = '<div class="admin-list">' + data.map(c => `
           <div class="admin-list-row">
             <div>
-              <div class="name">${c.name}</div>
-              <div class="meta">${c.source} · ${c.fps ? c.fps.toFixed(1) + ' fps' : 'no signal'}</div>
+              <div class="name">${esc(c.name)}</div>
+              <div class="meta">${esc(c.source)} · ${c.fps ? c.fps.toFixed(1) + ' fps' : 'no signal'}</div>
             </div>
-            <div class="meta">${c.connected ? 'connected' : 'disconnected'}</div>
+            <div class="meta">${c.connected ? '● connected' : '○ disconnected'}</div>
           </div>
         `).join('') + '</div>';
       }).catch(e => showError(el, e));
@@ -200,19 +285,19 @@
   loaders.hsv = function() {
     const el = document.getElementById('paneHsv');
     el.innerHTML = `
-      <div style="display:grid;grid-template-columns:300px 1fr;gap:24px">
+      <div class="admin-hsv">
         <div>
-          <label style="display:block;margin-bottom:8px">
-            Source image:
-            <input type="file" id="hsvFile" accept="image/*" style="display:block;margin-top:4px">
-          </label>
+          <label class="admin-file-label" for="hsvFile">Source image</label>
+          <input type="file" id="hsvFile" accept="image/*">
           <div id="hsvSliders"></div>
+          <div id="hsvStatus" class="admin-save-status"></div>
         </div>
         <div>
-          <h3 style="margin-top:0">Original</h3>
-          <img id="hsvOrig" style="max-width:100%;border:1px solid var(--wall-divider);border-radius:6px">
+          <h3>Original</h3>
+          <img id="hsvOrig" class="admin-hsv-img" alt="Uploaded source image" hidden>
+          <p class="admin-muted" id="hsvEmpty">Choose an image to preview the mask.</p>
           <h3>Mask</h3>
-          <img id="hsvMask" style="max-width:100%;border:1px solid var(--wall-divider);border-radius:6px;background:#222">
+          <img id="hsvMask" class="admin-hsv-img admin-hsv-mask" alt="HSV mask preview" hidden>
         </div>
       </div>
     `;
@@ -230,9 +315,9 @@
       state[key] = def;
       const row = document.createElement('div');
       row.className = 'admin-slider-row';
-      row.innerHTML = `<label>${label}</label>
-                       <input type="range" min="${min}" max="${max}" value="${def}">
-                       <span class="value">${def}</span>`;
+      row.innerHTML = `<label for="hsv-${key}">${label}</label>
+                       <input type="range" id="hsv-${key}" min="${min}" max="${max}" value="${def}">
+                       <output class="value" for="hsv-${key}">${def}</output>`;
       const inp = row.querySelector('input');
       const val = row.querySelector('.value');
       inp.addEventListener('input', () => {
@@ -252,6 +337,8 @@
       if (!f) return;
       _file = f;
       hsvOrig.src = URL.createObjectURL(f);
+      hsvOrig.hidden = false;
+      document.getElementById('hsvEmpty').hidden = true;
       refresh();
     });
 
@@ -267,11 +354,14 @@
       Object.entries(state).forEach(([k, v]) => fd.append(k, v));
       try {
         const r = await fetch('/api/cv/api/v1/hsv-preview', { method: 'POST', body: fd });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
+        if (!r.ok) { const err = new Error('HTTP ' + r.status); err.status = r.status; throw err; }
         const blob = await r.blob();
         hsvMask.src = URL.createObjectURL(blob);
+        hsvMask.hidden = false;
+        document.getElementById('hsvStatus').innerHTML = '';
       } catch (e) {
         console.error('hsv preview failed', e);
+        showError(document.getElementById('hsvStatus'), e);
       }
     }
   };

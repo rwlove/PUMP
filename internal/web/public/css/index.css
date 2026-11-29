@@ -1,7 +1,6 @@
 /* ─── Shared icon-button base ────────────────────────────────────────────
  * Borderless, quiet icon buttons used across the picker and workout log.
  * Per-class rules below only carry their deltas (size, hover accent). */
-.back-btn,
 .ex-icon-btn,
 .entry-del-btn,
 .entry-confirm-btn,
@@ -19,7 +18,18 @@
 }
 
 /* ─── Shared color-dot swatch ────────────────────────────────────────────── */
+/* (Restored: the 2026-07 dedup left this as a dangling selector that merged
+   into the date-bar rule below, so each picker dot was a sticky bordered bar.) */
 .ex-color-dot,
+.plan-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+.plan-dot { width: 12px; height: 12px; margin-top: 5px; }
+
 /* ─── Date Navigation Bar ────────────────────────────────────────────────── */
 
 .date-nav-bar {
@@ -27,8 +37,56 @@
   border-bottom: 1px solid var(--bs-border-color);
   padding: 0.6rem 0;
   position: sticky;
-  top: var(--navbar-height);
+  /* The app navbar scrolls away (it is not sticky), so the bar pins to the
+     very top; an offset here left a gap that content scrolled through. */
+  top: 0;
   z-index: 200;
+}
+/* Keyboard focus scrolled into view clears the pinned bar (WCAG 2.4.11).
+   --date-bar-h is published by index.html and is 0 when the bar is unstuck. */
+html { scroll-padding-top: calc(var(--date-bar-h, 0px) + 8px); }
+/* A bar taller than a quarter of the screen (landscape phone, large text)
+   scrolls with the page instead of covering it. */
+.date-bar-unstuck .date-nav-bar { position: static; }
+/* With the bar unpinned (short landscape screens, large text), its "Not
+   saved" would scroll away with it: float it at the bottom corner instead. */
+.date-bar-unstuck .bar-save-error:not([hidden]) {
+  position: fixed;
+  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 1070;
+  min-height: 44px;
+  box-shadow: var(--elev-2);
+}
+/* Keep the pill off whatever has focus or is scrolled to, and leave room
+   under the last row so its ✓ can be scrolled clear of the pill. */
+html.date-bar-unstuck:has(.bar-save-error:not([hidden])) { scroll-padding-bottom: 72px; }
+html.date-bar-unstuck:has(.bar-save-error:not([hidden])) #todayEx { padding-bottom: 64px; }
+/* "Not saved" in the sticky bar: the one place a failure is always in view. */
+.bar-save-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--pump-danger-ink);
+  border-radius: var(--r-control);
+  background: var(--bs-danger-bg-subtle);
+  color: var(--pump-danger-ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.bar-save-error[hidden] { display: none; }
+/* Phones: a save failure takes the Today chip's place in the date row, so
+   the bar never grows a row to report it. */
+@media (max-width: 575.98px) {
+  /* On today the Today chip is just "you are here", so the failure takes its
+     place; on a past day both stay, the failure shrinking to its icon. */
+  .date-nav-group:has(.bar-save-error:not([hidden])) #todayBtn.is-on-today { display: none; }
+  .date-nav-group:has(#todayBtn:not(.is-on-today)) .bar-save-error { padding: 0 8px; min-width: 44px; justify-content: center; }
+  .date-nav-group:has(#todayBtn:not(.is-on-today)) .bar-save-error-text {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
 }
 
 .nav-day-btn {
@@ -55,9 +113,9 @@
 .nav-day-btn:active { transform: translateY(1px); }
 
 .today-chip {
-  background: linear-gradient(150deg,
-    color-mix(in srgb, var(--bs-primary) 84%, #63c2ff), var(--bs-primary));
+  background: linear-gradient(150deg, var(--pump-fill), var(--pump-fill-deep));
   color: #fff;
+  min-height: 32px;
   border: none;
   border-radius: var(--r-pill);
   padding: 5px 16px;
@@ -69,7 +127,14 @@
 }
 
 .today-chip:hover {
-  opacity: 0.85;
+  background: var(--pump-fill-deep);
+}
+/* Already on today: the button reads as "you are here", not as a call to
+   action competing with the real primary actions. */
+.today-chip.is-on-today {
+  background: transparent;
+  color: var(--pump-ink);
+  box-shadow: inset 0 0 0 1px var(--pump-ink);
 }
 .today-chip:active { transform: translateY(1px); }
 
@@ -85,6 +150,36 @@
 .date-display-btn:hover {
   background: var(--bs-secondary-bg);
   opacity: 1;
+}
+
+/* Two groups — day navigation and actions — that wrap onto two rows on a
+   phone instead of pushing actions off the right edge. */
+.date-nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.date-nav-group,
+.date-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.date-nav-actions { flex-wrap: wrap; }
+/* Split-button caret: a real target, not a 22px sliver beside the button. */
+.date-nav-actions .dropdown-toggle-split { min-width: 44px; }
+@media (max-width: 575.98px) {
+  .date-nav-group { width: 100%; }
+  /* Wraps rather than clipping to "Tue, No" at large text sizes. */
+  /* Keeps "Sat, Nov 28" on one line next to a failure pill, but never wider
+     than the screen allows: at 200% text the group wraps instead of
+     scrolling sideways. */
+  .date-nav-group { flex-wrap: wrap; }
+  .date-nav-group .date-display-btn { flex: 1; min-width: min(6.5em, 42vw); white-space: normal; }
+  .date-nav-actions { width: 100%; }
 }
 
 #realDate {
@@ -110,7 +205,8 @@
 }
 
 .week-streak-title {
-  font-size: 0.72rem;
+  margin: 0;
+  font-size: 0.75rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.07em;
@@ -119,11 +215,21 @@
 }
 
 .week-dots {
-  display: flex;
-  gap: 10px;
-  flex: 1;
+  /* Seven equal columns on one line at every width: each column is at least
+     the dot's size, so dots never overlap and Saturday never drops to a
+     second line. Below ~360px (or with large text) the dots take a line of
+     their own under the title and count. */
+  display: grid;
+  grid-template-columns: repeat(7, minmax(32px, 44px));
   justify-content: center;
-  flex-wrap: nowrap;
+  column-gap: clamp(2px, 1.5vw, 10px);
+  flex: 1 1 280px;
+}
+
+/* Phones: the dots take their own full-width line so each day is a ~50px
+   target. */
+@media (max-width: 575.98px) {
+  .week-dots { flex-basis: 100%; grid-template-columns: repeat(7, 1fr); column-gap: 2px; }
 }
 
 .week-dot-item {
@@ -139,37 +245,55 @@
   border-radius: 50%;
   background: var(--bs-secondary-bg);
   border: 2px solid var(--bs-border-color);
-  transition: 0.15s ease;
+  transition: transform 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 1rem;
 }
 
+/* Trained days are filled AND carry a check, so the state never rides on
+   colour alone. */
 .week-dot.has-workout {
-  background: linear-gradient(158deg,
-    color-mix(in srgb, var(--bs-primary) 68%, #63c2ff),
-    var(--bs-primary));
-  border-color: var(--bs-primary);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--bs-primary) 40%, transparent);
+  background: linear-gradient(158deg, var(--pump-fill), var(--pump-fill-deep));
+  border-color: var(--pump-fill);
 }
 
 .week-dot.is-today {
-  box-shadow: 0 0 0 3px var(--bs-primary-bg-subtle);
+  border-style: dashed;
+  border-color: var(--pump-ink);
 }
 
 /* Days are clickable to jump the workout view; show hover + selected state. */
-.week-dot-item:hover .week-dot {
-  transform: scale(1.12);
+.week-dot-item {
+  cursor: pointer;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  border-radius: var(--r-control);
+}
+@media (hover: hover) {
+  .week-dot-item:hover .week-dot { transform: scale(1.08); }
 }
 
+/* The viewed day: a ring drawn with outline (a focus-style marker, not a
+   glow), plus a bold label. */
 .week-dot-item.is-selected .week-dot {
-  box-shadow: 0 0 0 3px var(--bs-primary);
+  outline: 2px solid var(--pump-ink);
+  outline-offset: 2px;
 }
 
 .week-dot-item.is-selected .week-dot-label {
-  color: var(--bs-primary);
+  color: var(--pump-ink);
   font-weight: 700;
 }
 
 .week-dot-label {
-  font-size: 0.62rem;
+  font-size: 0.75rem;
   color: var(--bs-secondary-color);
   text-transform: uppercase;
   line-height: 1;
@@ -177,7 +301,7 @@
 }
 
 .week-dot-label.is-today {
-  color: var(--bs-primary);
+  color: var(--pump-ink);
   font-weight: 700;
 }
 
@@ -228,18 +352,15 @@
 }
 
 .group-chip:hover {
-  border-color: var(--bs-primary-border-subtle);
-  background: var(--bs-primary-bg-subtle);
-  color: var(--bs-primary);
+  border-color: var(--pump-ink);
+  color: var(--pump-ink);
 }
 .group-chip:active { transform: translateY(1px); }
 
 .group-chip.active {
-  background: linear-gradient(150deg,
-    color-mix(in srgb, var(--bs-primary) 84%, #63c2ff), var(--bs-primary));
-  border-color: var(--bs-primary);
+  background: linear-gradient(150deg, var(--pump-fill), var(--pump-fill-deep));
+  border-color: var(--pump-fill);
   color: #fff;
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--bs-primary) 35%, transparent);
 }
 
 /* ─── Exercise Picker: Group header & list ───────────────────────────────── */
@@ -250,34 +371,40 @@
   gap: 8px;
   padding: 0.55rem 0.75rem;
   border-bottom: 1px solid var(--bs-border-color);
-  background: var(--bs-secondary-bg);
 }
 
-.back-btn {
-  font-size: 0.9rem;
-  flex-shrink: 0;
-}
-
-.back-btn:hover {
-  background: var(--bs-border-color);
-  color: var(--bs-body-color);
-}
 
 .ex-search-inline {
-  border-radius: var(--r-pill) !important;
+  border-radius: var(--r-input) !important;
+  /* A darker edge than other fields, so the lone filter still reads as a
+     field (3:1) without a tinted bar behind it. */
+  border-color: var(--bs-secondary-color);
   font-size: 0.8rem;
-  width: 110px;
-  min-width: 80px;
+  width: 100%;
 }
 
-.exercise-list-area {
-  overflow-y: auto;
-  max-height: 420px;
-}
-/* On a phone the list is part of the page scroll: a capped inner scroller hid
-   the last exercises of a long group below its fold with no visible cue. */
-@media (max-width: 991.98px) {
-  .exercise-list-area { max-height: none; overflow: visible; }
+/* Desktop: the picker scrolls inside its column beside the log. Phone: it
+   sits below the log and flows with the page — no scroll-inside-a-scroll
+   trapping the thumb. */
+@media (min-width: 992px) {
+  /* Desktop: the picker rides along beside a long log (sticky under the
+     date bar) and fills the viewport height, so it is always in reach and
+     never strands empty space beside the sets. */
+  .picker-col {
+    position: sticky;
+    top: calc(var(--date-bar-h, 64px) + 12px);
+    align-self: flex-start;
+  }
+  #exercisePicker {
+    display: flex;
+    flex-direction: column;
+    height: calc(100vh - var(--date-bar-h, 64px) - 24px);
+  }
+  .exercise-list-area {
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+  }
 }
 
 /* Exercise list items */
@@ -305,13 +432,14 @@
   border-radius: 6px;
   transition: 0.12s ease;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Wrap long names rather than cut them to "…": the full name was only in a
+     hover title, which touch can't reach. */
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .ex-name-btn:hover {
-  color: var(--bs-primary);
+  color: var(--pump-ink);
 }
 
 .ex-icon-group {
@@ -339,13 +467,12 @@
 }
 
 .ex-plus-btn:hover {
-  background: var(--bs-primary);
+  background: var(--pump-fill);
   color: #fff !important;
 }
 
 /* Tactile press: quiet icon buttons dip 1px on pointer-down so a tap reads
    as a physical push (skill §4.5). Suppressed under reduced-motion below. */
-.back-btn:active,
 .ex-icon-btn:active,
 .entry-del-btn:active,
 .entry-confirm-btn:active,
@@ -355,10 +482,23 @@
 
 /* ─── Today's Workout Log ────────────────────────────────────────────────── */
 
+/* The log is the page's primary surface, not a card in a card: an open
+   section whose exercise groups are the cards. */
+.workout-log-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0 0 0.6rem;
+  border-bottom: var(--panel-border);
+}
+.workout-log-header .panel-title { margin-right: auto; }
 .workout-log-body {
   min-height: 180px;
-  padding: 0.75rem;
+  padding: 0.75rem 0 0;
 }
+
+.save-status.idle { color: var(--bs-secondary-color); }
 
 .empty-state {
   text-align: center;
@@ -368,7 +508,7 @@
 
 .empty-icon {
   font-size: 2.4rem;
-  opacity: 0.3;
+  opacity: 0.45;
   margin-bottom: 10px;
 }
 
@@ -379,38 +519,105 @@
 
 /* Workout entry rows are wrapped in a .workout-entry-group container
  * (one per contiguous run of the same exercise). The group is the
- * visual card; it owns the per-exercise color stripe via a ::before
- * pseudo-element that paints the full height of the group as a single
- * continuous bar. Individual rows inside lose their own border/margin/
- * radius so the group reads as one unified card.
+ * visual card, drawn in the exercise's own colour: a tinted fill and a
+ * full border in that colour, so each movement reads as its own coloured
+ * block at a glance — the page's strongest identity cue. Individual rows
+ * inside lose their own border/margin/radius so the group reads as one
+ * unified card.
  */
 .workout-entry-group {
   position: relative;
-  border: 1px solid var(--bs-border-color);
+  border: 1.5px solid color-mix(in srgb, var(--exercise-color, #6c757d) 70%, var(--bs-border-color));
   border-radius: var(--r-control);
   margin-bottom: 10px;
-  /* Tint the whole card toward the exercise's colour so each movement reads as
-     its own coloured block at a glance — the page's strongest identity cue. */
-  background: color-mix(in srgb, var(--exercise-color, #6c757d) 6%, var(--bs-body-bg));
-  overflow: hidden; /* clip the stripe ::before to the rounded corners */
-  padding-left: 27px; /* reserve room for the 9px stripe + the drag-grip gutter */
-  box-shadow: var(--elev-1);
-  transition: 0.15s ease;
+  background: color-mix(in srgb, var(--exercise-color, #6c757d) 9%, var(--bs-body-bg));
+  overflow: hidden;
+  transition: box-shadow 0.15s ease;
 }
-.workout-entry-group::before {
-  content: '';
+@media (hover: hover) {
+  .workout-entry-group:hover { box-shadow: var(--elev-1); }
+}
+
+/* The exercise's name is the card's title, once; rows carry only "Set N".
+   The per-row name stays in the DOM for screen readers and the save path. */
+.group-title {
+  margin: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  padding: 6px 12px 2px 44px; /* room for the drag grip */
+  line-height: 1.25; /* a two-line name doesn't run into the Target line */
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  word-break: break-word;
+}
+/* "Log all N" sits at the right of the title row. */
+.group-log-all {
   position: absolute;
-  left: 0;
   top: 0;
-  bottom: 0;
-  width: 9px;
-  background: var(--exercise-color, #6c757d);
+  right: 6px;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: var(--pump-ink);
+  font-size: 0.85rem;
+  font-weight: 700;
 }
-.workout-entry-group:hover {
-  border-color: var(--bs-primary-border-subtle);
-  box-shadow: var(--elev-2);
-  transform: translateY(-1px);
+.group-log-all:hover { text-decoration: underline; }
+.group-log-all.is-armed {
+  top: 6px;
+  height: 32px;
+  border-radius: var(--r-control);
+  background: var(--pump-ok-fill);
+  color: var(--pump-ok-on);
 }
+.workout-entry-group.has-log-all .group-title { padding-right: 104px; }
+.workout-entry-group:has(.group-log-all.is-armed) .group-title { padding-right: 210px; }
+/* Phones: the armed button stays exactly where the first tap was (a short
+   "Tap again" label in the same slot), so the natural second tap lands on
+   it; the full "Log 3 × 17.5 lb?" is in its accessible name and the live
+   region. */
+@media (max-width: 575.98px) {
+  .workout-entry-group:has(.group-log-all.is-armed) .group-title { padding-right: 104px; }
+  .group-log-all.is-armed { top: 0; height: 44px; }
+}
+#todayEx.reordering .group-log-all { display: none; }
+.workout-entry-group .entry-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+
+/* "+ Add set" — the foot of each exercise card, full width for the thumb. */
+.group-add-set {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 40px;
+  border: none;
+  border-top: 1px dashed color-mix(in srgb, var(--exercise-color, #6c757d) 55%, var(--bs-border-color));
+  background: transparent;
+  color: var(--pump-ink);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.group-add-set:hover { background: color-mix(in srgb, var(--exercise-color, #6c757d) 12%, transparent); }
+
+.save-error-banner { font-size: 0.9rem; }
+/* Same Retry as on a row: an underlined danger-ink link, 44px tall. */
+.save-error-banner .entry-error-retry { font-weight: 700; color: var(--pump-danger-ink); min-height: 44px; }
+.save-error-banner[hidden] { display: none !important; }
 
 .workout-entry {
   display: flex;
@@ -427,17 +634,17 @@
   border-top: 1px solid var(--bs-border-color);
 }
 
-/* Drag grip for reordering exercises (Feature 5). One per .workout-entry-group,
-   occupying a full-height gutter between the colour stripe (left 9px) and the
-   content — a big, easy touch target on a phone. Dragging it moves the whole
-   exercise block. touch-action:none lets a touch drag proceed without the page
-   scrolling under the finger. */
+/* Drag grip for reordering exercises (Feature 5). One per .workout-entry-group:
+   a 44px square at the left of the title row. Dragging it moves the whole
+   exercise block. touch-action:none (on the grip only) lets a touch drag
+   proceed without the page scrolling under the finger; the rest of the card
+   scrolls normally. */
 .group-drag-handle {
   position: absolute;
-  left: 9px;
+  left: 0;
   top: 0;
-  bottom: 0;
-  width: 18px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -447,15 +654,40 @@
   padding: 0;
   cursor: grab;
   touch-action: none;
-  opacity: 0.5;
+  opacity: 0.75;
   line-height: 1;
   z-index: 2;
 }
-.group-drag-handle:hover { opacity: 1; }
+.group-drag-handle:hover,
+.group-drag-handle:focus-visible { opacity: 1; }
 .group-drag-handle:active { cursor: grabbing; }
-.workout-entry-group.dragging {
-  opacity: 0.6;
+/* Reordering: every exercise collapses to its title bar so a move is a short,
+   even distance; the grabbed bar follows the pointer (transform set in JS)
+   while the others slide aside to open its landing slot. */
+.group-count { display: none; }
+#todayEx.reordering .workout-entry-group > .workout-entry,
+#todayEx.reordering .workout-entry-group > .group-add-set { display: none; }
+#todayEx.reordering .group-count {
+  display: inline;
+  white-space: nowrap;
+  margin-left: 8px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+}
+#todayEx.reordering .workout-entry-group {
+  transition: transform 0.18s var(--ease-tactile);
+}
+#todayEx.reordering .workout-entry-group.dragging {
+  transition: none;
+  z-index: 5;
   box-shadow: var(--elev-2);
+  border-style: solid;
+  cursor: grabbing;
+}
+#todayEx.reorder-settling .workout-entry-group { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  #todayEx.reordering .workout-entry-group { transition: none; }
 }
 /* No text selection while a drag is in flight (the pointer sweeps across the
    other exercises' labels). */
@@ -481,6 +713,154 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   gap: 6px;
   min-width: 0;
 }
+/* Inside an exercise card each set is one line: the header dissolves so its
+   badge and actions sit in the same row as the fields. */
+.workout-entry-group .entry-body {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  row-gap: 6px;
+}
+.workout-entry-group .entry-header { display: contents; }
+.workout-entry-group .entry-remove { display: flex; }
+.workout-entry-group .set-badge { margin-right: 0; }
+.workout-entry-group .entry-controls { align-items: center; }
+/* The set is one line, in markup order: × first and ✓ last, so the two sit
+   at opposite ends of the row and keyboard order matches what is on screen.
+   Wide screens show the coach's target between the fields and the actions;
+   on a phone it drops to a small caption under the row (.entry-break forces
+   that line; the caption holds nothing focusable, so tab order is unchanged). */
+.entry-break { display: none; }
+.entry-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.entry-meta:empty { display: none; }
+.workout-entry-group .entry-meta { flex: 1 1 0; min-width: 0; }
+/* Wide rows: the target gives way (ellipsis) before ✓ would wrap. */
+@media (min-width: 768px) {
+  .workout-entry-group .entry-target { overflow: hidden; text-overflow: ellipsis; }
+}
+/* A target shared by every set is shown once, under the exercise title. */
+.group-target { margin: 0 12px 4px 44px; white-space: normal; }
+.workout-entry-group.shared-target .entry-meta > .entry-target { display: none; }
+/* After a grouped failure each failed row still says so on the row. */
+.workout-entry-group.multi-fail .workout-entry.entry-save-failed .entry-num { border-color: var(--pump-danger-ink); }
+.workout-entry-group .entry-actions { margin-left: auto; }
+.workout-entry-group .entry-pending-banner,
+.workout-entry-group .entry-error { order: 11; flex-basis: 100%; }
+.workout-entry-group .entry-field { flex-direction: row; gap: 6px; }
+@media (max-width: 767.98px) {
+  .workout-entry-group .entry-body { column-gap: 6px; row-gap: 2px; }
+  .workout-entry-group .voltra-ctl { margin-left: 0; }
+  .workout-entry-group .entry-break { display: block; order: 7; flex-basis: 100%; height: 0; }
+  .workout-entry-group .entry-meta { order: 8; flex-basis: 100%; padding-left: 52px; }
+  .workout-entry-group .entry-target { white-space: normal; }
+  /* The trainer button keeps its slot beside ✓ as "Load 12". */
+  .workout-entry-group .vl-unit { display: none; }
+  .workout-entry-group .voltra-load-btn { padding: 0 6px; }
+  /* Label above the number keeps the row narrow enough for one line; the
+     badge drops its "Set" word (still read out) to make room for the note
+     and dictate buttons on the same line. */
+  .workout-entry-group .entry-field { flex-direction: column; gap: 0; }
+  .workout-entry-group .entry-label { font-size: 0.8rem; letter-spacing: 0.04em; }
+  .workout-entry-group .entry-num { width: max(62px, calc(2.3em + 10px)); /* grows with the text size: "150" never clips */ }
+  .workout-entry-group .entry-controls { column-gap: 6px; }
+  .workout-entry-group .entry-confirm-btn { margin-left: 4px; }
+  /* LBS / REPS label the first set's fields only, as a column header for the
+     exercise; the rows below line up under them (each input keeps its own
+     accessible name). */
+  .workout-entry-group .workout-entry + .workout-entry .entry-label { display: none; }
+  .workout-entry-group .set-badge { min-width: 28px; text-align: center; padding: 2px 6px; }
+  .workout-entry-group .set-badge-word {
+    position: absolute; width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0 0 0 0); white-space: nowrap;
+  }
+}
+/* A note is for a set already done: dictation waits until ✓, at every width. */
+.workout-entry.entry-uncommitted .entry-mic-btn,
+.workout-entry.entry-uncommitted .entry-mic-status { display: none; }
+.workout-entry-group .workout-entry { padding: 8px 12px; }
+
+/* The coach's prescription for the set, beside the fields. */
+.entry-target {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--bs-secondary-color);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* One explanation of suggested rows, above the log. */
+.prefill-hint {
+  margin: 0 0 10px;
+  line-height: 1.6;
+  font-size: 0.85rem;
+  color: var(--bs-secondary-color);
+}
+.prefill-hint[hidden] { display: none; }
+.prefill-hint-close {
+  float: right;
+  width: 32px;
+  height: 32px;
+  margin: -4px -6px 0 6px;
+  border: none;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.prefill-hint-close:hover { background: var(--bs-tertiary-bg); }
+.prefill-hint .bi-info-circle { margin-right: 4px; }
+.prefill-hint-check {
+  vertical-align: middle;
+  margin: 0 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--pump-ok-fill);
+  color: var(--pump-ok-on);
+  font-size: 0.8rem;
+}
+
+/* A ✓ that did not reach the server: red edge and an inline retry. */
+.workout-entry.entry-save-failed,
+.workout-entry.entry-delete-failed {
+  box-shadow: inset 4px 0 0 var(--pump-danger-ink);
+}
+.entry-error {
+  display: block;
+  line-height: 1.5;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--pump-danger-ink);
+}
+.entry-error .bi { margin-right: 6px; }
+.workout-entry-group.multi-fail .workout-entry .entry-error:not(.voltra-error) { display: none; }
+.group-error { padding: 0 12px 6px 44px; }
+.entry-error .btn-link {
+  padding: 0 8px;
+  min-height: 44px;
+  font-weight: 700;
+  color: var(--pump-danger-ink);
+}
+
+/* Row actions (prior note, dictate, confirm, remove) sit at the right end of
+   the header on every row, so all rows share one layout. */
+.entry-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
 
 .entry-name {
   flex: 1;
@@ -493,7 +873,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 
 /* Set number badge — shown only when the same exercise appears more than once */
 .set-badge {
-  font-size: 0.65rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--bs-secondary-color);
   background: var(--bs-secondary-bg);
@@ -515,7 +895,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 }
 
 .entry-label {
-  font-size: 0.62rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--bs-secondary-color);
   text-transform: uppercase;
@@ -531,7 +911,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 }
 
 .entry-num {
-  width: 88px;
+  width: max(88px, calc(2.3em + 10px));
   text-align: center;
   padding: 6px 4px;
   font-size: 1.4rem;
@@ -546,9 +926,27 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   font-size: 0.9rem;
 }
 
-.entry-del-btn:hover {
-  color: var(--bs-danger);
-  background: var(--bs-danger-bg-subtle);
+/* WCAG 2.5.8 minimum for the row's icon buttons with a fine pointer; the
+   coarse-pointer block below takes them to 44px. */
+.entry-del-btn,
+.entry-confirm-btn,
+.entry-reject-btn,
+.entry-mic-btn,
+.entry-prior-note-btn {
+  min-width: 32px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Mouse only: on touch the next row's × slides under the finger after a
+   delete and would keep a red "hover" fill. */
+@media (hover: hover) {
+  .entry-del-btn:hover {
+    color: var(--pump-danger-ink);
+    background: var(--bs-danger-bg-subtle);
+  }
 }
 
 /* CV-detected entries get a small camera icon next to the name */
@@ -572,7 +970,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   font-size: 0.75rem;
   color: var(--bs-warning-text-emphasis);
   background: var(--bs-warning-bg-subtle);
-  border-left: 3px solid var(--bs-warning-border-subtle);
+  border: 1px solid var(--bs-warning-border-subtle);
   padding: 4px 8px;
   border-radius: 6px;
   margin-top: 2px;
@@ -584,36 +982,61 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   font-size: 0.95rem;
 }
 
-.entry-confirm-btn { color: var(--bs-success); }
+.entry-confirm-btn {
+  color: var(--pump-ok-on);
+  background: var(--pump-ok-fill);
+  border-radius: var(--r-input);
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: 10px;
+  font-weight: 700;
+}
 .entry-confirm-btn:hover {
-  color: #fff;
-  background: var(--bs-success);
+  color: var(--pump-ok-on);
+  background: var(--pump-ok-fill-deep);
+}
+.entry-confirm-btn:focus-visible { outline-offset: 2px; }
+/* Suggested sets after the next one: an outlined ✓ (same 44px target). */
+.workout-entry.entry-uncommitted .entry-confirm-btn:not(.is-next) {
+  background: transparent;
+  color: var(--pump-ok-ink);
+  box-shadow: inset 0 0 0 2px var(--pump-ok-ink);
 }
 
-.entry-reject-btn { color: var(--bs-danger); }
+.entry-reject-btn { color: var(--pump-danger-ink); }
 .entry-reject-btn:hover {
   color: #fff;
   background: var(--bs-danger);
 }
 
-/* Uncommitted PREFILL rows (autolog mode): the reps/weight shown are a
-   non-persisted hint from last time, not logged data. Render them as a
-   deliberately unfinished "ghost" — dimmed, dashed left edge — so an
-   un-confirmed set reads as not-yet-logged at a glance, and tapping ✓ (which
-   drops .entry-uncommitted) visibly commits it. */
-.workout-entry.entry-uncommitted .entry-name,
-.workout-entry.entry-uncommitted .entry-num {
-  opacity: 0.72;
+/* Uncommitted PREFILL rows (autolog mode): the numbers shown are the plan's
+   or last time's, not logged data. Until the athlete types their own, they
+   read as suggestions: italic, muted, in a dashed box, on a row with a dashed
+   left edge. Editing a value (data-touched) makes it solid, so "what I did"
+   looks different from "what was suggested" before ✓ is tapped; ✓ (which
+   drops .entry-uncommitted) turns the row into an ordinary logged set. */
+.workout-entry.entry-uncommitted {
+  border-left: 3px dashed color-mix(in srgb, var(--exercise-color, #6c757d) 70%, var(--bs-border-color));
 }
-.workout-entry-group:has(.workout-entry.entry-uncommitted) {
+.workout-entry.entry-uncommitted .entry-num {
+  font-style: italic;
+  font-weight: 500;
+  color: var(--bs-secondary-color);
   border-style: dashed;
+}
+.workout-entry.entry-uncommitted[data-touched="true"] .entry-num,
+.workout-entry.entry-uncommitted .entry-num:focus {
+  font-style: normal;
+  font-weight: 700;
+  color: var(--bs-body-color);
+  border-style: solid;
 }
 
 .entry-prefill-banner {
   font-size: 0.75rem;
   color: var(--bs-secondary-color);
-  background: var(--bs-secondary-bg);
-  border-left: 3px solid var(--bs-border-color);
+  background: var(--bs-tertiary-bg);
+  border: 1px dashed var(--bs-border-color);
   padding: 4px 8px;
   border-radius: 6px;
   margin-top: 2px;
@@ -639,7 +1062,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 
 .entry-mic-btn:hover,
 .entry-prior-note-btn:hover {
-  color: var(--bs-primary);
+  color: var(--pump-ink);
   background: var(--bs-primary-bg-subtle);
 }
 
@@ -652,7 +1075,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 /* Waiting on whisper: dim + spin so a tap that's working doesn't read as a
    dead button (the old failure mode this whole feature replaced). */
 .entry-mic-btn.transcribing {
-  color: var(--bs-primary);
+  color: var(--pump-ink);
   opacity: 0.7;
   animation: mic-spin 0.9s linear infinite;
 }
@@ -668,21 +1091,21 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 
 /* Dictation feedback — never silent: listening / transcribing / errors. */
 .entry-mic-status {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   color: var(--bs-secondary-color);
   white-space: nowrap;
   align-self: center;
 }
 
 .entry-mic-status.is-error {
-  color: var(--bs-danger);
+  color: var(--pump-danger-ink);
 }
 
 .entry-prior-note {
   font-size: 0.8rem;
   color: var(--bs-secondary-color);
-  background: var(--bs-secondary-bg);
-  border-left: 3px solid var(--bs-secondary-border-subtle);
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
   padding: 6px 10px;
   border-radius: 6px;
   white-space: pre-wrap;
@@ -716,15 +1139,74 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 }
 
 .entry-note-clear:hover {
-  color: var(--bs-danger);
+  color: var(--pump-danger-ink);
 }
+
+/* ─── Plan header (training queue) ───────────────────────────────────────── */
+
+.plan-details > summary { list-style: none; }
+.plan-details > summary::-webkit-details-marker { display: none; }
+.plan-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  min-height: 44px;
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--bs-body-color);
+}
+.plan-summary .plan-title { margin: 0; margin-right: auto; }
+.plan-summary-count { font-size: 0.85rem; color: var(--bs-secondary-color); }
+.plan-summary-toggle {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--pump-ink);
+  white-space: nowrap;
+}
+.plan-summary-toggle .bi { display: inline-block; transition: transform 0.15s ease; }
+.plan-details[open] .plan-summary-toggle .bi { transform: rotate(180deg); }
+.plan-details .when-open,
+.plan-details[open] .when-closed { display: none; }
+.plan-details[open] .when-open { display: inline; }
+.plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 1rem 0.8rem;
+  border-top: var(--panel-border);
+}
+.plan-summary-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2rem;
+  margin-bottom: 0.6rem;
+}
+.plan-summary-stats .stat-label { margin: 0.2rem 0 0; }
+.plan-summary-stats[hidden] { display: none; }
 
 /* ─── Touch targets (any coarse-pointer device, e.g. phones) ─────────────
    44px is the WCAG/Apple minimum tap target. The wall-display block below
    goes bigger still and, being later in the file, wins at >=1280px. */
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 575.98px) {
   .nav-day-btn { width: 44px; height: 44px; }
-  .back-btn { min-width: 44px; min-height: 44px; }
+  .bar-save-error { min-height: 44px; }
+  .prefill-hint-close { width: 44px; height: 44px; margin-top: -10px; }
+  .today-chip,
+  .group-chip,
+  .date-nav-actions .btn,
+  .workout-log-header .btn { min-height: 44px; display: inline-flex; align-items: center; }
+  .ex-name-btn { min-height: 44px; }
+  .ex-search-inline { min-height: 44px; }
+  .plan-actions .btn { min-height: 44px; }
+  .group-add-set { min-height: 44px; }
+  .dropdown-toggle-split { min-width: 44px; }
+  .voltra-load-btn { padding: 0 14px; }
+  .week-dot-item { min-height: 44px; }
   .ex-icon-btn { width: 44px; height: 44px; font-size: 1rem; }
   .entry-num { height: 44px; }
   .entry-del-btn,
@@ -745,7 +1227,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 @media (min-width: 1280px) and (pointer: coarse) {
   .workout-entry { padding: 14px 16px; }
   .entry-name { font-size: 1.1rem; }
-  .entry-num { width: 96px; height: 44px; font-size: 1.2rem; }
+  .entry-num { width: max(96px, calc(2.3em + 10px)); height: 44px; font-size: 1.2rem; }
   .entry-mic-btn,
   .entry-prior-note-btn,
   .entry-confirm-btn,
@@ -758,79 +1240,10 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   .set-badge { font-size: 0.85rem; padding: 4px 10px; }
 }
 
-/* ─── Stats page tab bar (no date-nav-bar above it) ─────────────────────── */
-
-.stats-tabs-bar {
-  background: var(--bs-body-bg);
-  border-bottom: 1px solid var(--bs-border-color);
-  padding: 0;
-  position: sticky;
-  top: var(--navbar-height); /* just below navbar */
-  z-index: 190;
-}
-
-/* ─── Stats tab buttons ──────────────────────────────────────────────────── */
-
-.page-tab-btn {
-  background: none;
-  border: none;
-  border-bottom: 2px solid transparent;
-  padding: 0.6rem 1.25rem;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--bs-secondary-color);
-  cursor: pointer;
-  transition: 0.15s ease;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-  margin-bottom: -1px;
-}
-
-.page-tab-btn:hover {
-  color: var(--bs-body-color);
-}
-
-.page-tab-btn.active {
-  color: var(--bs-primary);
-  border-bottom-color: var(--bs-primary);
-}
-
-/* ─── Volume exercise buttons (Weight Moved tab) ────────────────────────── */
-
-.volume-ex-btn {
-  background: var(--bs-body-bg);
-  border: 1px solid var(--bs-border-color);
-  border-left: 4px solid var(--ex-color, #6c757d);
-  border-radius: var(--r-input);
-  padding: 5px 14px;
-  font-size: 0.82rem;
-  font-weight: 500;
-  cursor: pointer;
-  color: var(--bs-body-color);
-  white-space: nowrap;
-  transition: 0.15s ease;
-  line-height: 1.4;
-}
-.volume-ex-btn:active { transform: translateY(1px); }
-
-.volume-ex-btn:hover {
-  background: var(--bs-secondary-bg);
-  border-color: var(--ex-color, #6c757d);
-}
-
-.volume-ex-btn.active {
-  background: var(--bs-primary-bg-subtle);
-  border-color: var(--bs-primary);
-  border-left-color: var(--ex-color, var(--bs-primary));
-  color: var(--bs-primary);
-  font-weight: 600;
-}
-
 /* ─── PWA overrides ──────────────────────────────────────────────────────── */
 
 @media all and (display-mode: standalone) {
   .date-nav-bar  { top: 0; }
-  .stats-tabs-bar { top: 0; }
 }
 
 /* ─── Responsive tweaks ──────────────────────────────────────────────────── */
@@ -839,229 +1252,10 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   /* Keep the unit labels — hiding them left two identical number boxes with
      no way to tell weight from reps on a phone, which is where sets actually
      get logged. Shrink instead of hide. */
-  .entry-label { font-size: 0.6rem; letter-spacing: 0.03em; }
+  .entry-label { letter-spacing: 0.04em; }
   /* Scale the scoreboard numerals down a step so the stat row doesn't overflow
      the narrow logging column on a phone. */
-  .entry-num { width: 74px; font-size: 1.2rem; }
-}
-
-/* ─── Page tabs: allow horizontal scroll when many tabs ─────────────────── */
-
-.page-tabs {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-.page-tabs::-webkit-scrollbar { display: none; }
-
-/* ─── Personal Records tab ───────────────────────────────────────────────── */
-
-
-.pr-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 1rem;
-  border-bottom: 1px solid var(--bs-border-color-translucent, rgba(128,128,128,0.15));
-}
-.pr-row:last-child { border-bottom: none; }
-
-.pr-name {
-  min-width: 140px;
-  max-width: 220px;
-  font-weight: 500;
-  font-size: 0.875rem;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pr-stats {
-  display: flex;
-  gap: 20px;
-  flex-wrap: wrap;
-  flex: 1;
-}
-
-.pr-stat {
-  display: flex;
-  flex-direction: column;
-  min-width: 60px;
-}
-
-.pr-val {
-  font-weight: 800;
-  font-size: 1rem;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
-
-.pr-lbl {
-  font-size: 0.67rem;
-  color: var(--bs-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-
-.pr-new-badge {
-  background: var(--bs-success);
-  color: #fff;
-  font-size: 0.62rem;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 10px;
-  letter-spacing: 0.05em;
-  flex-shrink: 0;
-}
-
-@media (max-width: 576px) {
-  .pr-date-stat { display: none; }
-  .pr-name { max-width: 150px; }
-}
-
-/* ─── Training Consistency heatmap ──────────────────────────────────────── */
-
-.heatmap-inner {
-  display: flex;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: max-content;
-}
-
-.heatmap-day-labels {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-top: 16px; /* align with cells, below month labels */
-  flex-shrink: 0;
-}
-
-.heatmap-day-label {
-  height: 10px;
-  font-size: 9px;
-  color: var(--bs-secondary-color);
-  text-align: right;
-  line-height: 10px;
-  white-space: nowrap;
-  min-width: 24px;
-}
-
-.heatmap-month-row {
-  position: relative;
-  height: 16px;
-  width: 100%;
-}
-
-.heatmap-month-label {
-  position: absolute;
-  font-size: 9px;
-  color: var(--bs-secondary-color);
-  white-space: nowrap;
-  top: 0;
-  line-height: 16px;
-}
-
-.heatmap-weeks {
-  display: flex;
-  gap: 3px;
-}
-
-.heatmap-week {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.heatmap-cell {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  background: var(--bs-secondary-bg);
-  border: 1px solid var(--bs-border-color);
-  flex-shrink: 0;
-  cursor: default;
-}
-
-.heatmap-cell.heatmap-future {
-  opacity: 0.25;
-}
-
-.heatmap-cell.heatmap-today {
-  box-shadow: 0 0 0 1.5px var(--bs-primary);
-}
-
-#heatmap-grid {
-  overflow-x: auto;
-  overflow-y: hidden;
-  padding-bottom: 4px;
-  scrollbar-width: thin;
-}
-
-.heatmap-legend {
-  user-select: none;
-}
-
-.heatmap-legend-cell {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  background: var(--bs-secondary-bg);
-  border: 1px solid var(--bs-border-color);
-  flex-shrink: 0;
-}
-
-/* ─── Rest & Recovery table ──────────────────────────────────────────────── */
-
-.recovery-tbl {
-  border-collapse: collapse;
-  font-size: 0.875rem;
-  width: 100%;
-}
-
-.recovery-th {
-  font-size: 0.68rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--bs-secondary-color);
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--bs-border-color);
-  white-space: nowrap;
-  text-align: left;
-}
-
-.recovery-td {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--bs-border-color-translucent, rgba(128,128,128,0.15));
-  vertical-align: middle;
-}
-
-.recovery-row:last-child .recovery-td { border-bottom: none; }
-
-.recovery-badge {
-  display: inline-block;
-  font-size: 0.74rem;
-  font-weight: 600;
-  padding: 3px 9px;
-  border-radius: 10px;
-  white-space: nowrap;
-}
-
-.recovery-ok      { background: var(--bs-success-bg-subtle); color: var(--bs-success-text-emphasis, #0a3622); }
-.recovery-due     { background: var(--bs-warning-bg-subtle); color: var(--bs-warning-text-emphasis, #664d03); }
-.recovery-overdue { background: var(--bs-danger-bg-subtle);  color: var(--bs-danger-text-emphasis,  #58151c); }
-.recovery-neutral { background: var(--bs-secondary-bg);      color: var(--bs-secondary-color); }
-
-@media (max-width: 576px) {
-  .recovery-th:nth-child(3),
-  .recovery-td:nth-child(3) { display: none; }
+  .entry-num { width: max(74px, calc(2.3em + 10px)); font-size: 1.2rem; }
 }
 
 /* ── Voltra phase-2 controls ──────────────────────────────────────────────
@@ -1083,33 +1277,51 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 }
 
 .voltra-load-btn {
+  min-height: 44px;
   border: 1px solid var(--bs-border-color);
   background: transparent;
   color: var(--bs-body-color);
-  border-radius: 6px;
-  padding: 2px 10px;
-  font-size: 0.72rem;
+  border-radius: var(--r-control);
+  padding: 2px 12px;
+  font-size: 0.85rem;
   font-weight: 700;
-  letter-spacing: 0.04em;
+  white-space: nowrap;
   cursor: pointer;
   transition: 0.15s ease;
 }
-.voltra-load-btn:hover { border-color: var(--bs-primary); }
+.voltra-load-btn:hover { border-color: var(--pump-ink); }
 
 /* Engaged: filled, so the control itself also reads as "on". */
+/* The next set's Load is its primary action, styled like the next ✓. */
+.voltra-load-btn.is-next {
+  background: var(--pump-ok-fill);
+  border-color: var(--pump-ok-fill);
+  color: var(--pump-ok-on);
+}
+/* Cancel / Unload stop the motor: a neutral, heavier outline, not the
+   logging green. */
 .voltra-load-btn.is-loaded {
-  background: var(--bs-success, #198754);
-  border-color: var(--bs-success, #198754);
-  color: #fff;
+  background: var(--bs-body-bg);
+  border: 2px solid var(--bs-emphasis-color);
+  color: var(--bs-emphasis-color);
 }
 
 .voltra-status {
-  font-size: 0.7rem;
-  opacity: 0.75;
-  white-space: nowrap;
+  font-size: 0.875rem;
+  color: var(--bs-secondary-color);
+  white-space: normal;
 }
+.workout-entry.voltra-current .voltra-status:not(.voltra-status-warn),
+.workout-entry.voltra-loaded .voltra-status:not(.voltra-status-warn) {
+  color: var(--bs-emphasis-color);
+  font-weight: 600;
+}
+.workout-entry.voltra-current .voltra-status:not(:empty)::before { content: "\25CC\00A0"; }  /* ◌ waiting */
+.workout-entry.voltra-loaded .voltra-status:not(:empty)::before { content: "\25CF\00A0"; color: var(--bs-success-text-emphasis); }  /* ● live */
+.workout-entry-group .voltra-status { flex-basis: 100%; order: 12; padding-left: 52px; }
+.workout-entry-group .voltra-status:empty { display: none; }
 .voltra-status-warn {
-  color: var(--bs-warning, #ffc107);
+  color: var(--bs-warning-text-emphasis);
   opacity: 1;
   font-weight: 600;
 }
@@ -1119,7 +1331,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
    deliberately distinct from the filled "loaded/recording" state below, because
    the motor is not engaged yet and LOAD is still a deliberate press.          */
 .workout-entry.voltra-current {
-  outline: 2px solid var(--bs-success, #198754);
+  outline: 2px dashed var(--bs-success, #198754);
   outline-offset: -3px;
   background: transparent;
 }
@@ -1134,15 +1346,15 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 
 /* A Voltra row that is neither current nor loaded stays completely ordinary —
    the controls should not shout at you on every cable exercise in the day.  */
-.workout-entry.voltra-set:not(.voltra-current):not(.voltra-loaded) .voltra-status {
-  opacity: 0.45;
+.workout-entry.voltra-set:not(.voltra-current):not(.voltra-loaded) .voltra-status:not(.voltra-status-warn) {
+  color: var(--bs-tertiary-color);
 }
 
 /* "Updated by Voltra" provenance chip — a small, non-editable marker that a
    row's reps were filled in by the trainer. Driven by the row's source, so it
    survives a reload. */
 .voltra-updated-chip {
-  font-size: 0.7rem;
+  font-size: 0.75rem;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
@@ -1160,12 +1372,130 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   .nav-day-btn:active,
   .today-chip:active,
   .group-chip:active,
-  .back-btn:active,
   .ex-icon-btn:active,
   .entry-del-btn:active,
   .entry-confirm-btn:active,
   .entry-reject-btn:active,
   .entry-prior-note-btn:active,
   .entry-note-clear:active,
+  .week-dot-item:hover .week-dot,
   .workout-entry-group:hover { transform: none; }
+  .plan-summary-toggle .bi { transition: none; }
+  /* Recording / transcribing hold a static state instead of pulsing. */
+  .entry-mic-btn.recording,
+  .entry-mic-btn.transcribing { animation: none; }
+}
+
+/* "Plan loaded": a settled state in the button's place, not an action. */
+#queueLoadBtn[aria-disabled="true"] { cursor: default; opacity: 0.85; }
+
+/* One mic, not a column of them: only the latest logged set, a row being
+   edited, a row with a note in progress, or a hovered row (mouse) shows it. */
+.workout-entry:not(.entry-uncommitted):not(.is-last-logged):not(:focus-within) .entry-mic-btn:not(.recording) { visibility: hidden; }
+@media (hover: hover) {
+  .workout-entry:not(.entry-uncommitted):hover .entry-mic-btn { visibility: visible; }
+}
+/* Touch screens have no hover to reveal it: other logged rows keep a muted
+   mic so a note can be added to an earlier set without hunting for it. */
+@media (hover: none) {
+  .workout-entry:not(.entry-uncommitted) .entry-mic-btn:not(.recording) { visibility: visible; opacity: 0.55; }
+  .workout-entry.is-last-logged .entry-mic-btn,
+  .workout-entry:focus-within .entry-mic-btn { opacity: 1; }
+}
+
+/* Narrow phones (360px Android): tighter padding keeps Routines, the plan
+   button and "…" on one row, so the pinned bar stays two rows tall. */
+#queueScaffoldGroup { min-width: 0; max-width: 100%; }
+#queueScaffoldGroup #queueLoadBtn { min-width: 0; white-space: normal; }
+@media (max-width: 389.98px) {
+  .date-nav-actions .btn.px-3 { padding-left: 0.6rem !important; padding-right: 0.6rem !important; }
+  .date-nav-actions .btn .me-1 { margin-right: 0.2rem !important; }
+  .date-nav-actions { column-gap: 4px; }
+}
+
+/* Voltra rows keep one shape on a phone: Load is their action, so the
+   dictate mic (only shown on the latest logged set) stays off them unless
+   the row is being edited. */
+@media (max-width: 575.98px) {
+  .workout-entry.voltra-set:not(:focus-within) .entry-mic-btn:not(.recording) { display: none; }
+  /* The sticky bar already says "Not saved"; the header word would push
+     "Add exercise" onto its own line. Row alerts still announce failures. */
+  body:has(#barSaveError:not([hidden])) #saveStatus.error { display: none; }
+}
+
+/* Narrow phones (under 375px): a Voltra row has × , set number, two numbers,
+   Load and ✓; trimmed spacing keeps it on one line like other rows instead of
+   wrapping Load and ✓ underneath. Number fields still grow with text size. */
+@media (max-width: 374.98px) {
+  .workout-entry-group .entry-controls { column-gap: 4px; }
+  .workout-entry-group .entry-body { column-gap: 4px; }
+  .workout-entry-group .entry-num { width: max(54px, calc(2.3em + 6px)); }
+  .workout-entry-group .voltra-load-btn { padding: 0 5px; font-size: 0.8rem; }
+  .workout-entry-group .entry-confirm-btn { margin-left: 2px; }
+}
+
+/* No plan to show (empty past day, freestyle): no empty bordered panel. */
+#planHeader:empty { display: none; }
+.workout-entry-group .voltra-note { flex-basis: 100%; order: 12; padding-left: 52px; }
+
+/* Load puts weight on the trainer; ✓ logs the set. Keep them apart (≥12px)
+   so a thumb aimed at one doesn't hit the other. */
+.workout-entry-group .entry-actions .voltra-load-btn { margin-right: 12px; }
+@media (max-width: 575.98px) {
+  /* Phones: as much gap as still fits Load and ✓ on the set's line (with
+     the row's own column gap, about 10-12px between them). */
+  .workout-entry-group .entry-actions .voltra-load-btn { margin-right: 6px; }
+}
+
+/* Inline Retry keeps its 44px tap area without stretching the line of text
+   it sits in (negative block margins take it out of the line height). */
+.entry-error .btn-link.entry-error-retry { vertical-align: middle; margin-block: -12px; }
+
+/* A Voltra set being taken back: its Load is inert until that finishes. */
+.workout-entry.voltra-taking-back .voltra-load-btn { opacity: 0.5; pointer-events: none; }
+
+/* "Plan loaded" reads as a status, not a live action (it opens the menu). */
+/* A live control (it opens the session menu), so it keeps the outline-primary
+   look, with a caret saying a menu opens. */
+#queueLoadBtn.is-loaded-chip::after { content: ""; display: inline-block; margin-left: 0.4em; vertical-align: 0.2em;
+  border-top: 0.3em solid; border-right: 0.3em solid transparent; border-left: 0.3em solid transparent; }
+/* The caret folds away while the "Plan loaded" chip opens the menu itself;
+   the menu still positions against the button group (data-bs-reference). */
+#queueScaffoldGroup .dropdown-toggle-split.is-folded {
+  width: 0; min-width: 0; padding: 0; border: 0; overflow: hidden; visibility: hidden;
+}
+#queueScaffoldGroup:has(.is-folded) #queueLoadBtn { border-radius: var(--bs-btn-border-radius); }
+/* A row that holds focus itself (after a cancelled Load's note goes) shows it. */
+.workout-entry[tabindex="-1"]:focus { outline: 2px solid var(--pump-ink); outline-offset: 2px; }
+/* The split Start button reads as one control: inner corners square. */
+#queueScaffoldGroup:not(:has(.is-folded)) > #queueLoadBtn { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+#queueScaffoldGroup:not(:has(.is-folded)) > .dropdown-toggle-split { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+/* A Load the trainer hasn't confirmed for a while: said in the warning ink. */
+.workout-entry .voltra-status.is-slow, .workout-entry.voltra-current .voltra-status.is-slow { color: var(--bs-warning-text-emphasis); opacity: 1; font-weight: 600; white-space: normal; }
+/* Armed "Log all": inset from the card edge, no hover underline on the fill. */
+.group-log-all.is-armed, .group-log-all.is-armed:hover { text-decoration: none; right: 6px; }
+/* A prompt for a missing number on a row (the set isn't logged until it's in). */
+.entry-hint { color: var(--bs-warning-text-emphasis); font-weight: 600; margin-top: 4px; }
+/* On a logged Voltra set, Load only puts the weight on the trainer (the set
+   is already logged), so it's drawn quieter than a suggestion's Load, which
+   also logs it. */
+.workout-entry.voltra-set:not(.entry-uncommitted) .voltra-load-btn:not(.is-loaded):not(.is-next) {
+  border-style: dashed;
+  color: var(--bs-secondary-color);
+}
+/* The other-day note on a phone: text on its own line, its buttons in a row
+   under it (not squeezed into one-word columns beside it). */
+@media (max-width: 767.98px) {
+  #leftUnsaved { flex-wrap: wrap; row-gap: 0; }
+  #leftUnsaved .left-unsaved-text { flex-basis: 100%; }
+}
+#leftUnsaved .btn { white-space: nowrap; }
+/* One tone: the note's buttons in its own ink, not the error red. */
+#leftUnsaved .entry-error-retry { color: inherit; }
+/* While a failed Load's message (with its Retry) is showing, Retry is the
+   way on; the row's Load is drawn quiet rather than as a second primary. */
+.workout-entry:has(.voltra-error) .voltra-load-btn.is-next {
+  background: transparent;
+  border-color: var(--pump-ok-ink);
+  color: var(--pump-ok-ink);
 }

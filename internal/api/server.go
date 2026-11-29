@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/rwlove/PUMP/internal/conf"
+	"github.com/rwlove/PUMP/internal/gzipmw"
 	"github.com/rwlove/PUMP/internal/models"
 	"github.com/rwlove/PUMP/internal/notify"
 	"github.com/rwlove/PUMP/internal/store"
@@ -109,7 +110,8 @@ func registerRoutes(r *gin.Engine) {
 	r.POST("/api/session-feedback", planAuth, postSessionFeedback)
 
 	// Sets
-	r.GET("/api/sets", getSets)
+	// The full history is ~300 KB of JSON; gzip it (the stream stays plain).
+	r.GET("/api/sets", gzipmw.Handler, getSets)
 	r.GET("/api/sets/stream", getSetsStream)
 	r.PUT("/api/sets/date/:date", putSetsByDate)
 	r.POST("/api/sets/reorder", postSetsReorder)
@@ -290,6 +292,30 @@ func getSets(c *gin.Context) {
 			return
 		}
 		slog.Debug("getSets", slog.String("date", date), slog.Int("count", len(sets)))
+		c.JSON(http.StatusOK, sets)
+		return
+	}
+
+	// An optional ?since=YYYY-MM-DD returns every set dated on or after that
+	// day. Stats inlines only a short recent window and fetches a longer range
+	// with this when a wider period is chosen. Same rows as the full response
+	// (pending sets included), just bounded below.
+	if since := c.Query("since"); since != "" {
+		if _, err := time.Parse("2006-01-02", since); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "since must be YYYY-MM-DD"})
+			return
+		}
+		sets, err := dataStore.SelectSetsSince(c.Request.Context(), since)
+		if err != nil {
+			slog.Error("getSets: SelectSetsSince failed",
+				slog.String("since", since), slog.Any("error", err))
+			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			return
+		}
+		if sets == nil {
+			sets = []models.Set{} // an empty range is [], not null
+		}
+		slog.Debug("getSets", slog.String("since", since), slog.Int("count", len(sets)))
 		c.JSON(http.StatusOK, sets)
 		return
 	}

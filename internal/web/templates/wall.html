@@ -1,12 +1,12 @@
 {{ define "wall.html" }}
 {{ template "page-head" . }}
-    <link rel="manifest" href="/fs/public/wall-manifest.json">
-    <link rel="stylesheet" type="text/css" href="/fs/public/css/wall.css">
+    <link rel="stylesheet" type="text/css" href="{{ asset "css/wall.css" }}">
 {{ template "page-body" . }}
 
 <div class="wall-grid" id="wallRoot">
   <section class="wall-data">
     <header class="wall-header">
+      <h1 class="visually-hidden">Gym wall display</h1>
       <span class="wall-date" id="wallDate"></span>
       <span class="wall-clock" id="wallClock"></span>
     </header>
@@ -16,6 +16,16 @@
          starts/stops the snapshot polling loop, state persists in
          localStorage. Two-up grid; tiles sized to leave most of the
          column for the set list below. -->
+    <!-- Next up: today's planned session from the training queue. wall.js
+         fills it from window._wallQueue and ticks items off as today's sets
+         land; hidden when there is no plan or today is already completed. -->
+    <section class="wall-plan" id="wallPlan" aria-labelledby="wallPlanTitle" hidden>
+      <h2 class="wall-plan-title" id="wallPlanTitle">Next up</h2>
+      <!-- The exercise to do now, hero-sized; then the rest of the session. -->
+      <div class="wall-plan-hero" id="wallPlanHero"></div>
+      <ol class="wall-plan-list" id="wallPlanList" aria-label="Then"></ol>
+    </section>
+
     <div class="wall-cams" id="wallCams">
       <div class="wall-video-placeholder" id="wallVideoPlaceholder">
         <div class="wall-video-msg">Loading cameras…</div>
@@ -29,14 +39,14 @@
 </div>
 
 <!-- Sleep overlay; CSS shows it when body has .sleeping -->
-<div class="wall-sleep">
+<div class="wall-sleep" aria-hidden="true">
   <div class="wall-sleep-msg">Standby</div>
 </div>
 
 <!-- Set-recording modal. Tapping a set on the grid opens this; tap
      outside (or the × button) to dismiss. wall.js fills in either a
      looping <video> for the set's clip or an empty-state message. -->
-<div class="wall-clip-modal" id="wallClipModal" hidden>
+<div class="wall-clip-modal" id="wallClipModal" role="dialog" aria-modal="true" aria-label="Set recording" hidden>
   <div class="wall-clip-modal-box">
     <button class="wall-clip-close" id="wallClipClose" aria-label="Close">×</button>
     <div class="wall-clip-body" id="wallClipBody"></div>
@@ -47,9 +57,9 @@
      /api/cv/api/v1/calibration/state and shows this overlay whenever
      pump-cv reports phase != "ready". The rep pipeline is held server-
      side in that state; this view drives capture → compute. -->
-<div class="wall-calib" id="wallCalib" hidden>
+<div class="wall-calib" id="wallCalib" role="dialog" aria-modal="true" aria-labelledby="wallCalibTitle" hidden>
   <div class="wall-calib-box">
-    <h1 class="wall-calib-title">Calibration required</h1>
+    <h2 class="wall-calib-title" id="wallCalibTitle">Calibration required</h2>
     <p class="wall-calib-intro">
       Two cameras are configured but not yet calibrated. Hold a 9×6
       checkerboard so it is visible to <strong>both</strong> cameras at
@@ -75,16 +85,30 @@
   </div>
 </div>
 
+<!-- Undo toast for a rejected detection. wall.js holds the DELETE until the
+     countdown runs out; Undo puts the set back. -->
+<div class="wall-toast" id="wallToast" hidden>
+  <span class="wall-toast-msg">Detection rejected</span>
+  <button type="button" class="wall-toast-undo" id="wallToastUndo">Undo</button>
+  <span class="wall-toast-bar" aria-hidden="true"></span>
+</div>
+<!-- Screen-reader announcements (reject, undo, removed). -->
+<div class="visually-hidden" id="wallLive" role="status" aria-live="polite"></div>
+
 <!-- Status pip in the corner -->
-<div class="wall-status" id="wallStatus" data-state="connecting">
+<div class="wall-status" id="wallStatus" data-state="connecting" role="status" aria-label="Live connection">
   <span class="wall-status-dot"></span>
   <span class="wall-status-label" id="wallStatusLabel">connecting…</span>
 </div>
 
 <script>
   window._wallBuildSHA = {{ .Version | json }};
+  window._wallQueue = {{ .Queue }};
+  window._wallCompletions = {{ .Completions }};
+  document.title = "Wall display · PUMP";
 </script>
-<script src="/fs/public/js/wall.js"></script>
+<script src="{{ asset "js/dialog.js" }}"></script>
+<script src="{{ asset "js/wall.js" }}"></script>
 
 {{ template "footer.html" }}
 {{ end }}

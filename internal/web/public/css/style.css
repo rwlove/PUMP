@@ -21,11 +21,32 @@
   --panel-shadow: var(--elev-1);
   --panel-border: 1px solid var(--bs-border-color);
   --transition: 0.15s ease;
-  /* Tactile press curve: a hair of overshoot so taps feel physical. */
-  --ease-tactile: cubic-bezier(0.3, 0.7, 0.4, 1.2);
-  /* Height the sticky sub-bars offset by; must track the navbar's
-     rendered height (see .navbar padding + logo size below). */
-  --navbar-height: 54px;
+  /* Tactile press curve: a fast ease-out (quint) so taps feel physical
+     without a springy overshoot. */
+  --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* ── Accessible accent ─────────────────────────────────────────────────
+     The brand cerulean (#2780e3, kept for the logo, charts and exercise
+     colours) is 4.0:1 against white and 3.9:1 against the dark canvas, under
+     WCAG AA for text. Two derived tokens carry it wherever it touches text:
+       --pump-fill  a deeper cerulean behind white text (5.2:1)
+       --pump-ink   cerulean used AS text on the page background (≥5:1) */
+  --pump-fill: #216dc1;
+  --pump-fill-deep: #1d60aa;
+  --pump-ink: #1f66b6;
+  --pump-danger-ink: #b30026; /* 5:1 on the danger-subtle fill, 7:1 on white */
+  /* The ✓ (log this set) fill: Cosmo's #3fb618 is 2.6:1 under white text,
+     so light mode deepens it (5.0:1) and dark mode keeps it under dark ink. */
+  --pump-ok-fill: #2c7f11;
+  --pump-ok-fill-deep: #236a0c;
+  --pump-ok-on: #fff;
+  --pump-ok-ink: #2c7f11;  /* ✓ as an outline/text on the page (5.0:1) */
+  --bs-link-color: var(--pump-ink);
+  --bs-link-color-rgb: 31, 102, 182;
+  --bs-tertiary-color: rgba(55, 58, 60, 0.72);
+  --bs-tertiary-color-rgb: 55, 58, 60;
+  /* Cosmo's code pink (#e83e8c) is 3.8:1 on white. */
+  --bs-code-color: #c2185b;
 }
 
 [data-bs-theme="dark"] {
@@ -33,6 +54,20 @@
      but keep the same two-step scale so elevation stays legible. */
   --elev-1: 0 1px 3px rgba(0,0,0,0.32), 0 3px 14px rgba(0,0,0,0.30);
   --elev-2: 0 2px 8px rgba(0,0,0,0.45), 0 12px 32px rgba(0,0,0,0.42);
+
+  --pump-ink: #5da0ea;
+  --pump-danger-ink: #ff6b85;
+  --pump-ok-fill: #3fb618;
+  --pump-ok-fill-deep: #4fc829;
+  --pump-ok-on: #111;
+  --pump-ok-ink: #3fb618;
+  --bs-link-color: var(--pump-ink);
+  --bs-link-color-rgb: 93, 160, 234;
+  --bs-link-hover-color: #8bbcf1;
+  --bs-link-hover-color-rgb: 139, 188, 241;
+  /* Cosmo's dark tertiary text is 50% white — 4.1:1, under AA. */
+  --bs-tertiary-color: rgba(222, 226, 230, 0.65);
+  --bs-code-color: #e685b5;
 }
 
 /* Native date input — inherit theme colours */
@@ -59,7 +94,16 @@ input[type="date"] {
 
 .navbar-brand img {
   border-radius: 6px;
-  height: 3.9em;  /* 3em × 1.3 — 30% larger */
+  /* Sized to the type (3em × 1.3) but capped, so enlarged text can't blow the
+     logo past the viewport and force sideways scrolling. */
+  height: min(3.9em, 62px);
+  max-width: 60vw;
+  object-fit: contain;
+}
+/* Phones: a smaller mark gives the logging page back ~25px of height. */
+@media (max-width: 575.98px) {
+  .navbar-brand img { height: 40px; }
+  .navbar { padding-top: 0.35rem; padding-bottom: 0.35rem; }
 }
 
 .navbar-nav .nav-link {
@@ -72,6 +116,12 @@ input[type="date"] {
 
 .navbar-nav .nav-link:hover {
   background: var(--bs-secondary-bg);
+}
+/* Cosmo fixes the navbar hover/focus text at rgba(0,0,0,.9), which all but
+   disappears on the dark navbar; follow the theme's emphasis colour. */
+[data-bs-theme="dark"] .navbar {
+  --bs-navbar-hover-color: var(--bs-emphasis-color);
+  --bs-navbar-active-color: var(--bs-emphasis-color);
 }
 
 /* ─── Panel / Card ───────────────────────────────────────────────────────── */
@@ -93,7 +143,8 @@ input[type="date"] {
   gap: 0.75rem;
 }
 
-.panel-header .panel-title {
+.panel-header .panel-title,
+.panel-title {
   font-weight: 600;
   font-size: 0.78rem;
   text-transform: uppercase;
@@ -122,12 +173,11 @@ input[type="date"] {
 /* ─── Stat card labels (readable in all themes) ─────────────────────────── */
 
 .stat-label {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--bs-body-color);
-  opacity: 0.6;
+  color: var(--bs-secondary-color);
   margin-bottom: 0.25rem;
 }
 
@@ -154,6 +204,8 @@ input[type="date"] {
   border: none;
   color: var(--bs-secondary-color);
   cursor: help;
+  min-width: 24px;
+  min-height: 24px;
 }
 
 .tip-button::after {
@@ -173,14 +225,30 @@ input[type="date"] {
   pointer-events: none;
 }
 
-.tip-button:hover::after {
+.tip-button:hover::after,
+.tip-button:focus-visible::after,
+.tip-button.tip-open::after {
   display: block;
+}
+
+/* Narrow screens: the tip drops below the button and wraps instead of
+   running off the right edge. */
+@media (max-width: 575.98px) {
+  .tip-button::after {
+    left: 0;
+    top: 100%;
+    transform: none;
+    white-space: normal;
+    width: max-content;
+    max-width: min(260px, 80vw);
+    margin-top: 4px;
+  }
 }
 
 /* ─── Autosave status indicator ─────────────────────────────────────────── */
 
 .save-status {
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 500;
   letter-spacing: 0.04em;
   color: var(--bs-secondary-color);
@@ -203,11 +271,11 @@ input[type="date"] {
 }
 
 .save-status.saved {
-  color: #198754;
+  color: var(--bs-success-text-emphasis);
 }
 
 .save-status.error {
-  color: #dc3545;
+  color: var(--pump-danger-ink);
 }
 
 @keyframes spin {
@@ -229,25 +297,26 @@ input[type="date"] {
   line-height: 1.05;
 }
 
-/* Primary actions carry a single in-family blue gradient + soft glow. The
-   gradient stops live in custom properties so hover/active can darken them
-   while keeping the identity (a flat background-image would otherwise mask
-   Bootstrap's state colours). */
+/* Primary actions carry a single in-family blue gradient. The stops live in
+   custom properties so hover/active can darken them while keeping the
+   identity (a flat background-image would otherwise mask Bootstrap's state
+   colours). Both stops sit on --pump-fill so white labels stay ≥4.5:1
+   across the whole gradient. Elevation is the neutral scale, not a glow. */
 .btn-primary {
-  --grad-a: color-mix(in srgb, var(--bs-primary) 84%, #63c2ff);
-  --grad-b: var(--bs-primary);
+  --grad-a: var(--pump-fill);
+  --grad-b: var(--pump-fill-deep);
   background-image: linear-gradient(150deg, var(--grad-a), var(--grad-b));
-  border-color: var(--bs-primary);
-  box-shadow: 0 2px 8px color-mix(in srgb, var(--bs-primary) 26%, transparent);
+  border-color: var(--pump-fill);
+  box-shadow: var(--elev-1);
 }
 .btn-primary:hover,
 .btn-primary:focus-visible {
-  --grad-a: var(--bs-primary);
-  --grad-b: color-mix(in srgb, var(--bs-primary) 82%, #000);
+  --grad-a: var(--pump-fill-deep);
+  --grad-b: color-mix(in srgb, var(--pump-fill-deep) 85%, #000);
 }
 .btn-primary:active {
-  --grad-a: color-mix(in srgb, var(--bs-primary) 80%, #000);
-  --grad-b: color-mix(in srgb, var(--bs-primary) 68%, #000);
+  --grad-a: color-mix(in srgb, var(--pump-fill-deep) 85%, #000);
+  --grad-b: color-mix(in srgb, var(--pump-fill-deep) 75%, #000);
 }
 
 /* Tactile press: any button dips a hair on pointer-down (composes with the
@@ -256,4 +325,201 @@ input[type="date"] {
 
 @media (prefers-reduced-motion: reduce) {
   .btn:active { transform: none; }
+  /* The saving spinner keeps its state cue as a static ring. */
+  .save-status.saving::before { animation: none; border-top-color: currentColor; opacity: 0.6; }
 }
+
+/* ─── Accessible accent applied to Bootstrap components ─────────────────── */
+
+.btn-primary {
+  --bs-btn-bg: var(--pump-fill);
+  --bs-btn-border-color: var(--pump-fill);
+  --bs-btn-hover-bg: var(--pump-fill-deep);
+  --bs-btn-hover-border-color: var(--pump-fill-deep);
+  --bs-btn-active-bg: var(--pump-fill-deep);
+  --bs-btn-active-border-color: var(--pump-fill-deep);
+  --bs-btn-disabled-bg: var(--pump-fill);
+  --bs-btn-disabled-border-color: var(--pump-fill);
+}
+
+.btn-outline-primary {
+  --bs-btn-color: var(--pump-ink);
+  --bs-btn-border-color: var(--pump-ink);
+  --bs-btn-hover-bg: var(--pump-fill);
+  --bs-btn-hover-border-color: var(--pump-fill);
+  --bs-btn-hover-color: #fff;
+  --bs-btn-active-bg: var(--pump-fill-deep);
+  --bs-btn-active-border-color: var(--pump-fill-deep);
+  --bs-btn-active-color: #fff;
+}
+
+/* Cosmo's secondary is a fixed charcoal (#373a3c): fine on white, but on
+   the dark canvas an outline-secondary button is 1.3:1 and reads as
+   disabled. Lift it to the body's secondary text colour in dark mode, with
+   a light fill for the active/pressed state (segmented period pickers). */
+[data-bs-theme="dark"] .btn-outline-secondary {
+  --bs-btn-color: #c4c9ce;
+  --bs-btn-border-color: #7a828a;
+  --bs-btn-hover-color: #212529;
+  --bs-btn-hover-bg: #c4c9ce;
+  --bs-btn-hover-border-color: #c4c9ce;
+  --bs-btn-active-color: #212529;
+  --bs-btn-active-bg: #dee2e6;
+  --bs-btn-active-border-color: #dee2e6;
+  --bs-btn-disabled-color: #8f959b;
+  --bs-btn-disabled-border-color: #495057;
+}
+
+/* Cosmo's success green (#3fb618) is 2.7:1 as text on white; light theme
+   uses a deeper green for outline-success text (5.1:1). */
+:root:not([data-bs-theme="dark"]) .btn-outline-success,
+[data-bs-theme="light"] .btn-outline-success {
+  --bs-btn-color: #2c7f11;
+  --bs-btn-border-color: #2c7f11;
+}
+
+.text-bg-primary { background-color: var(--pump-fill) !important; color: #fff !important; }
+/* Cosmo's success green (#3fb618) is 2.7:1 under white text; dark text is 7.9:1. */
+.text-bg-success { color: #111 !important; }
+.text-primary { color: var(--pump-ink) !important; }
+.text-danger { color: var(--pump-danger-ink) !important; }
+
+/* Visible keyboard focus everywhere, in the accent ink. */
+:focus-visible {
+  outline: 2px solid var(--pump-ink);
+  outline-offset: 2px;
+}
+/* Bootstrap zeroes the outline on inputs and nav links and leaves a faint
+   25% glow; give them the same 2px accent ring as everything else. */
+.form-control:focus-visible,
+.form-select:focus-visible,
+.nav-link:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid var(--pump-ink);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* ─── Shell: skip link, landmarks, active nav ───────────────────────────── */
+
+.skip-link {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  transform: translateY(calc(-100% - 16px));
+  z-index: 2000;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  border-radius: var(--r-control);
+  background: var(--pump-fill);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus { transform: none; color: #fff; }
+
+.navbar-nav .nav-link.active,
+.navbar-nav .nav-link[aria-current="page"] {
+  color: var(--bs-emphasis-color);
+  background: var(--bs-secondary-bg);
+}
+
+@media (pointer: coarse), (max-width: 575.98px) {
+  .navbar-nav .nav-link { min-height: 44px; }
+  .navbar-toggler { min-width: 44px; min-height: 44px; }
+}
+
+/* With large text the expanded nav can outgrow the bar (five links at 200%
+   on a landscape phone); let the links wrap onto a second line instead of
+   pushing the page sideways. */
+@media (min-width: 576px) {
+  .navbar-expand-sm .navbar-collapse { min-width: 0; }
+  .navbar-expand-sm .navbar-nav { flex-wrap: wrap; justify-content: flex-end; }
+}
+
+/* One shape for every button: --r-control. Pills are for chips and badges
+   only (group chips, the Today chip, status badges), so a button never looks
+   like a filter and vice versa. Cosmo hard-codes .btn { border-radius: 0 },
+   which ignores Bootstrap's radius variable, so the radius is set directly.
+   Bootstrap's own .btn-group / .input-group join rules are more specific and
+   still square the inner corners of joined buttons. */
+.btn,
+.btn-sm,
+.btn-lg {
+  --bs-btn-border-radius: var(--r-control);
+  border-radius: var(--r-control);
+}
+
+/* Checkboxes and switches: Bootstrap's off state is a pale border and a 25%
+   knob (about 1.3:1 to 2:1 against the page), too faint to see what is a
+   control (WCAG 1.4.11). The outline takes the secondary text colour and the
+   off knob a solid grey, at least 3:1 in both themes. */
+.form-check-input {
+  border-color: var(--bs-secondary-color);
+}
+.form-switch .form-check-input:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%236c757d'/%3e%3c/svg%3e");
+}
+[data-bs-theme="dark"] .form-switch .form-check-input:not(:checked) {
+  --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%23adb5bd'/%3e%3c/svg%3e");
+}
+
+/* Text fields: the fill matches the page, so the border is the field's only
+   edge; Bootstrap's border colour is 1.3:1 (light) / 1.9:1 (dark). These
+   reach 3:1 against the page in each theme (WCAG 1.4.11). */
+:root { --pump-input-border: #8a939b; }
+[data-bs-theme="dark"] { --pump-input-border: #6c757d; }
+.form-control,
+.form-select {
+  border-color: var(--pump-input-border);
+}
+
+/* Reserve the scrollbar's space on every page, so the centered header and
+   content don't shift sideways between short and long pages. */
+html { scrollbar-gutter: stable; }
+
+/* ─── Undo toast (removed set or weigh-in; workout and stats pages) ───────────────────────────────────────────── */
+
+.undo-toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 1080;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border-radius: var(--r-card);
+  background: var(--bs-emphasis-color);
+  color: var(--bs-body-bg);
+  box-shadow: var(--elev-2);
+  font-size: 0.9rem;
+}
+.undo-toast[hidden] { display: none; }
+.undo-toast-text { flex: 1; min-width: 0; }
+.undo-toast-btn {
+  min-height: 44px;
+  padding: 0 1rem;
+  font-weight: 700;
+  color: var(--bs-body-bg);
+  border: 1px solid currentColor;
+  border-radius: var(--r-control);
+}
+.undo-toast-btn:hover { color: var(--bs-body-bg); background: color-mix(in srgb, var(--bs-body-bg) 15%, transparent); }
+/* Undo takes focus when a set is removed, so its focus has to show: a plain
+   .btn has no variant colour for Bootstrap's focus shadow to use. */
+.undo-toast-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-color: currentColor;
+}
+
+/* No one-word last lines in panel copy. */
+.panel-body p { text-wrap: pretty; }
+/* Switches are rounded like every other control (the theme squares them). */
+.form-switch .form-check-input { border-radius: 2em; }

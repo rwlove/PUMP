@@ -71,7 +71,7 @@ curl -s -XPOST "$BASE/api/programs/12/sessions" -H "X-Api-Key: $KEY" -H 'Content
 }'
 
 # 3. Set its items. ExerciseID references the exercises catalog. TargetSets is
-#    how many working-set rows the "Arnold's Routine" button scaffolds for this
+#    how many working-set rows the "Start plan" button scaffolds for this
 #    item (omit → defaults to 3). TargetWeight / TargetRIR are optional (omit →
 #    provisional load, shown as "load TBD", and the button pre-fills that row
 #    from the exercise's own default). Flags is a comma-separated tag list;
@@ -100,7 +100,7 @@ rotation) and promoted into the queue with `PUT
 
 ## Feedback
 
-The athlete submits via the workout page's **Feedback** button (`POST
+The athlete submits via the workout page's **Rate session** button (`POST
 /feedback/`, form fields `rpe` 6–10 and `soreness` 0–3, each with an optional
 `*_date`). RPE defaults to the viewed day; the next-day soreness rating is
 keyed to the **prior** day, since that signal typically shows up ~24 h later.

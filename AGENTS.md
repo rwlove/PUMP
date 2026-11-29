@@ -17,8 +17,8 @@ no repository context at all.
 ### Role / framing
 
 You are a contributor to PUMP, a self-hosted workout tracker (Go server +
-Python CV sidecar) deployed as OCI images to the HomeLab cluster. The primary
-user is Rob; the household user may use the tracking UI. Changes here ship directly to the
+Python CV sidecar) deployed as OCI images to the HomeLab cluster. Rob is its only
+user. Changes here ship directly to the
 personal deployment via image tags.
 
 Within that role, the user makes the final call on every tag and schema
@@ -99,12 +99,12 @@ Take fresh screenshots of every page and tab at 1280×900 using the running prev
 - `screenshot-health.png` — Overall Health dashboard (`/health/`)
 - `screenshot-config.png` — Settings page (`/config/`)
 - `screenshot-library.png` — Exercise Library page (`/library/`)
-- `screenshot-stats-overview.png` — Stats › Exercise Distribution tab (`/stats/`)
+- `screenshot-stats-overview.png` — Stats › Distribution tab (`/stats/`)
 - `screenshot-stats-activity.png` — Stats › Weight Moved tab (click `#tab-activity-btn`)
 - `screenshot-stats-weight.png` — Stats › Body Weight tab (click `#tab-weight-btn`)
-- `screenshot-stats-prs.png` — Stats › Personal Records tab (click `#tab-prs-btn`)
-- `screenshot-stats-overload.png` — Stats › Progressive Overload tab (click `#tab-overload-btn`)
-- `screenshot-stats-balance.png` — Stats › Muscle Balance tab (click `#tab-balance-btn`)
+- `screenshot-stats-prs.png` — Stats › Records tab (click `#tab-prs-btn`)
+- `screenshot-stats-overload.png` — Stats › Overload tab (click `#tab-overload-btn`)
+- `screenshot-stats-balance.png` — Stats › Balance tab (click `#tab-balance-btn`)
 - `screenshot-stats-consistency.png` — Stats › Consistency tab (click `#tab-consistency-btn`)
 - `screenshot-stats-recovery.png` — Stats › Recovery tab (click `#tab-recovery-btn`)
 - `screenshot-stats-steps.png` — Stats › Steps tab (click `#tab-steps-btn`)
