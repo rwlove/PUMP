@@ -551,7 +551,9 @@
     var label = (cur && cur.Label) || 'this session';
     // Untouched suggestions are simply not logged; say how many, since
     // finishing early (training by feel) is normal but should be a choice.
-    var dropped = document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-touched="true"]):not(.entry-save-failed)').length + takingBack;
+    var dropped = document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-touched="true"]):not(.entry-save-failed):not([data-saving="true"])').length + takingBack;
+    // A ✓ still saving isn't left off: completing waits for it.
+    var savingNow = document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-saving="true"]').length;
     var mcDate = (document.getElementById('formDate') || {}).value || window.today;
     var mcSession = window._activeSessionID;
     // Sets you removed whose delete didn't go through (not Voltra take-backs):
@@ -569,6 +571,7 @@
               : (!logged && !edited.length ? 'No sets are logged for this day yet.\n' : '')) +
         (failedEdits.length ? (failedEdits.length === 1 ? '1 change to a logged set isn\'t saved; completing keeps it as ' : failedEdits.length + ' changes to logged sets aren\'t saved; completing keeps them as ') +
                 editsTxt.join('; ') + ' (Cancel to retry first).\n' : '') +
+        (savingNow ? (savingNow === 1 ? '1 set is still saving; completing waits for it.\n' : savingNow + ' sets are still saving; completing waits for them.\n') : '') +
         (failedDels ? (failedDels === 1 ? '1 set you removed is still logged' : failedDels + ' sets you removed are still logged') +
                 '; completing tries removing ' + (failedDels === 1 ? 'it' : 'them') + ' again first.\n' : '') +
         (next ? 'The plan moves on to ' + next + '. ' : '') + 'This can\'t be undone from the page.',
@@ -646,12 +649,19 @@
         document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-touched="true"]'),
         function(e) { return !e.dataset.setId; });
       var left = touched.filter(function(e) { return newSetProblem(e); });
-      var unsaved = touched.filter(function(e) { return !newSetProblem(e) && e.classList.contains('entry-save-failed'); });
+      // An edited set that didn't save, or a ✓ that was still saving when
+      // this was confirmed and has since failed (the dialog couldn't say so).
+      var unsaved = Array.prototype.filter.call(
+        document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted.entry-save-failed'),
+        function(e) {
+          return !e.dataset.setId && !newSetProblem(e) &&
+            (e.dataset.touched === 'true' || (e.dataset.pid && waited.indexOf(e.dataset.pid) !== -1));
+        });
       if (!left.length && !unsaved.length) { advance(); return; }
       var n = left.length || unsaved.length;
       var why = left.length
         ? (n === 1 ? '1 edited set needs a number.' : n + ' edited sets need a number.')
-        : (n === 1 ? '1 edited set didn\'t save; retry it, then mark complete.' : n + ' edited sets didn\'t save; retry them, then mark complete.');
+        : (n === 1 ? '1 set didn\'t save; retry it, then mark complete.' : n + ' sets didn\'t save; retry them, then mark complete.');
       stopped(why);
       var live = document.getElementById('reorderStatus');
       if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = why; }); }
@@ -663,7 +673,13 @@
         if (r) { r.focus({ preventScroll: true }); r.scrollIntoView({ block: 'center' }); }
       }
     };
-    Promise.all([retryDeletes, flush]).then(guarded, guarded);
+    // A ✓ (or Load) still saving is waited for: the day isn't completed
+    // over a set whose save hasn't answered (it reloads the page).
+    var waited = (typeof _createsInFlight === 'object') ? Object.keys(_createsInFlight) : [];
+    var creates = (typeof _createsInFlight === 'object') ? waited.map(function(k) {
+      return Promise.resolve(_createsInFlight[k]).catch(function() {});
+    }) : [];
+    Promise.all([retryDeletes, flush, Promise.all(creates)]).then(guarded, guarded);
   }
   // completionForDate returns the completion binding for a day, or null.
   function completionForDate(date) {

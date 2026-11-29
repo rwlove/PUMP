@@ -397,8 +397,10 @@ function refreshIdleStatus() {
     var banner = document.getElementById('saveErrorBanner');
     // The sticky "Not saved" follows what is actually failing on the page,
     // so it never outlives the rows (or banner) it points at.
-    if (!(s && /saving/.test(s.className))) syncBarSaveError();
-    if (!s || /saving/.test(s.className)) return;
+    if (!(s && /saving/.test(s.className) && s.dataset.inflight !== '1')) syncBarSaveError();
+    // A save's own "Saving…" stands until its reply; one put up below only
+    // because writes were out is re-derived every time (a failure wins).
+    if (!s || (/saving/.test(s.className) && s.dataset.inflight !== '1')) return;
     var logged = document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length;
     // Suggested rows are counted by the plan card ("0 of 11 planned sets
     // logged") and marked by their own styling, so the header only reports
@@ -1263,6 +1265,8 @@ function removeEntryWithUndo(entry, toastText) {
     // 0.7 s of the first is ignored above, so a double-tap removes one set.)
     var item = { entry: entry, prev: prev, deferApi: deferApi,
                  date: (document.getElementById('formDate') || {}).value || '' };
+    // Its ✓ is still saving: the reply mustn't log a set that was removed.
+    if (!entry.dataset.setId && entry.dataset.saving === 'true' && entry.dataset.pid) _removedCreates[entry.dataset.pid] = item;
     var p = _pendingDelete;
     if (p) {
         clearTimeout(p.timer);
@@ -1678,6 +1682,7 @@ function undoPendingDelete() {
     for (var i = p.items.length - 1; i >= 0; i--) {
         var it = p.items[i];
         restoreDeletedEntry(it);
+        if (it.entry.dataset.pid) delete _removedCreates[it.entry.dataset.pid];
         if (!it.deferApi && !window._autoLog) markDirty(it.entry);
     }
     afterEntriesChanged();
@@ -2216,6 +2221,7 @@ function commitUncommittedEntry(entry) {
     // suggestion and drawn again as a new element. The token (kept in the
     // store) lets the reply land on whichever copy of the row is current, or
     // on the stored suggestion when its day isn't shown.
+    delete entry.dataset.wasSaving;
     if (!entry.dataset.pid) entry.dataset.pid = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     var pid = entry.dataset.pid, day = today;
     _createsInFlight[pid] = true;
@@ -2224,8 +2230,13 @@ function commitUncommittedEntry(entry) {
         return document.querySelector('#todayEx .workout-entry[data-pid="' + pid + '"]');
     };
     var body = entryToSet(entry);
+    var sentNums = rowNums(entry);
+    // How many logged sets on screen already have these numbers: after a
+    // reload with this save still out, one more than that means it landed.
+    entry.dataset.baseMatch = String(savedRowsMatching(body.Name, entry.querySelector('input[name="weight"]').value, entry.querySelector('input[name="reps"]').value));
+    persistUncommittedPrefills();
     saveStatus('saving', 'Saving…');
-    return fetch('/api/sets', {
+    var req = fetch('/api/sets', {
         method: 'POST',
         headers: writeHeaders(),
         body: JSON.stringify(body),
@@ -2239,29 +2250,71 @@ function commitUncommittedEntry(entry) {
         // its day on return, or came back looking unconfirmed.
         rememberSavedSet(Object.assign({}, body, { ID: out.id }));
         delete _createsInFlight[pid];
+        var rm = _removedCreates[pid];
+        if (rm) {
+            // Removed (×) while it was saving. Still in its Undo window: it
+            // becomes a logged set there, deleted when the window closes and
+            // back as logged on Undo. Past it: deleted now.
+            delete _removedCreates[pid];
+            writeStoredPrefills(day, readStoredPrefills(day).filter(function(p) { return p.pid !== pid; }));
+            if (_pendingDelete && _pendingDelete.items.indexOf(rm) !== -1) {
+                // (The removed copy: after a redraw it isn't `entry`.)
+                var re = rm.entry;
+                re.dataset.setId = out.id;
+                re.dataset.dirty = 'false';
+                re.dataset.saving = 'false';
+                re.dataset.prefill = 'false';
+                re.dataset.touched = 'false';
+                re.classList.remove('entry-uncommitted');
+                ['.entry-prefill-banner', '.entry-confirm-btn'].forEach(function(q) { var x = re.querySelector(q); if (x) x.remove(); });
+                rm.deferApi = true;
+            } else {
+                deleteSetById(out.id, { name: body.Name, day: day });
+            }
+            settleSaveStatus();
+            return;
+        }
         var cur = onScreen();
         if (!cur) {
             // Its day isn't shown: it's logged now, so it leaves that day's
-            // suggestions (the next visit draws it from the log).
-            writeStoredPrefills(day, readStoredPrefills(day).filter(function(p) { return p.pid !== pid; }));
+            // suggestions (the next visit draws it from the log). Numbers
+            // corrected while it was out are kept as an edit to send.
+            var stored = readStoredPrefills(day);
+            var mine = stored.filter(function(p) { return p.pid === pid; })[0];
+            if (mine && [mine.weight, mine.reps, mine.addedWeight || ''].join('|') !== sentNums) {
+                var fe = readFailedEdits(day);
+                fe[String(out.id)] = { weight: mine.weight, reps: mine.reps, added: mine.addedWeight, msg: '' };
+                writeFailedEdits(day, fe);
+            }
+            writeStoredPrefills(day, stored.filter(function(p) { return p.pid !== pid; }));
             // Its "Saving…" ends here too (the day shown may have nothing of
             // its own going out).
             settleSaveStatus();
             return;
         }
         cur.dataset.setId = out.id;
-        cur.dataset.dirty = 'false';
         cur.dataset.saving = 'false';
         markEntryCommitted(cur);
         clearEntryFailed(cur);
+        // Numbers corrected while it was saving go out as an edit, rather
+        // than the row showing them over the saved ones.
+        if (rowNums(cur) !== sentNums) {
+            cur.dataset.dirty = 'true';
+            saveWorkoutPerSet();
+            return;
+        }
+        cur.dataset.dirty = 'false';
         saveStatus('saved', 'Saved');
     }).catch(function(err) {
         delete _createsInFlight[pid];
+        // Removed while saving, and it didn't save: nothing left to do.
+        if (_removedCreates[pid]) { delete _removedCreates[pid]; settleSaveStatus(); return; }
         var cur = onScreen();
         if (!cur) {
             // Kept "Not saved" for its day (with its Retry when it's shown
             // again), and the day shown says that one has an unsaved set.
             var list = readStoredPrefills(day);
+            if (!list.some(function(p) { return p.pid === pid; })) { settleSaveStatus(); return; }
             list.forEach(function(p) { if (p.pid === pid) { p.failed = true; p.touched = true; p.failMsg = err && err.message ? err.message : ''; } });
             writeStoredPrefills(day, list);
             var lu = getLeftUnsaved(), same = lu && lu.day === day;
@@ -2277,9 +2330,31 @@ function commitUncommittedEntry(entry) {
     }).finally(function() {
         entry.dataset.saving = 'false';
     });
+    _createsInFlight[pid] = req;
+    return req;
 }
-// Creates (✓, Load) still waiting on the server, by row token.
+// Creates (✓, Load) still waiting on the server, by row token (their
+// promise: Mark complete waits for them).
 var _createsInFlight = {};
+// Days whose server copy has been fetched this page load.
+var _syncedDays = {};
+// Rows removed (×) while their create was out, by token: the reply deletes
+// the set (or hands it to the open Undo) instead of logging it.
+var _removedCreates = {};
+// rowNums is a row's typed numbers, for telling whether they changed.
+function rowNums(entry) {
+    var v = function(n) { var i = entry.querySelector('input[name="' + n + '"]'); return i ? i.value : ''; };
+    return [v('weight'), v('reps'), v('added_weight')].join('|');
+}
+// savedRowsMatching counts logged rows on screen with these numbers.
+function savedRowsMatching(name, weight, reps) {
+    var n = 0;
+    document.querySelectorAll('#todayEx .workout-entry[data-set-id]').forEach(function(r) {
+        var a = r.querySelector('input[name="name"]'), w = r.querySelector('input[name="weight"]'), x = r.querySelector('input[name="reps"]');
+        if (a && w && x && a.value === name && String(w.value) === String(weight || '') && String(x.value) === String(reps || '')) n++;
+    });
+    return n;
+}
 
 // rememberSavedSet adds or replaces a server-saved set in window._allSets.
 // forgetSavedSet drops a deleted set from the page's in-memory copy of the
@@ -2411,6 +2486,10 @@ function persistUncommittedPrefills() {
             target:      entry.dataset.target || '',
             flushing:    entry.dataset.flushing === 'true',
             pid:         entry.dataset.pid || undefined,
+            // Its save was out when this was written (see the reload check
+            // in restoreUncommittedPrefills).
+            saving:      entry.dataset.saving === 'true' || entry.dataset.wasSaving === '1' || undefined,
+            baseMatch:   entry.dataset.baseMatch || undefined,
             // A ✓ that failed stays "Not saved" across a reload.
             failed:      entry.classList.contains('entry-save-failed'),
             failMsg:     entry._failErr && entry._failErr.message ? entry._failErr.message : '',
@@ -2436,12 +2515,26 @@ function restoreUncommittedPrefills(date) {
     var list = readStoredPrefills(date);
     if (!list.length) return;
     var claimed = [];
+    var landed = {};
     list.forEach(function(p) {
         if (!p || !p.name) return;
         if (p.flushing && committedRowMatches(p, claimed)) return;
+        // Its save was out when the page went (a reload): if the day now has
+        // one more logged set with these numbers than it had then, that's it
+        // landing, so it isn't offered again as a suggestion.
+        if (p.saving && !p.failed && !(p.pid && _createsInFlight[p.pid])) {
+            var k = p.name + '|' + p.weight + '|' + p.reps;
+            var extra = savedRowsMatching(p.name, p.weight, p.reps) - (parseInt(p.baseMatch, 10) || 0) - (landed[k] || 0);
+            if (extra > 0) { landed[k] = (landed[k] || 0) + 1; return; }
+            var recheck = !_syncedDays[date];
+        }
         var el = addExercise(p.name, p.weight, p.reps, p.color, /*fromPicker*/ false, p.note,
             { addedWeight: p.addedWeight, target: p.target });
         if (p.touched && el) el.dataset.touched = 'true';
+        // Not landed by this draw; until the day's server copy has been seen
+        // (this draw may be the page's own), it's checked again then.
+        if (recheck && el) { el.dataset.wasSaving = '1'; el.dataset.baseMatch = p.baseMatch || '0'; }
+        recheck = false;
         if (p.pid && el) {
             el.dataset.pid = p.pid;
             // Its save is still out: a second ✓ would log it twice.
@@ -3239,7 +3332,17 @@ function syncDayFromServer(date, tries) {
                     .map(function(x) { return [x.ID, x.Name, x.Weight, x.Reps, x.AddedWeight, x.Note, x.Pending].join('|'); })
                     .sort().join('\n');
             };
-            if (sig(daySets) === sig(window._allSets || [])) return;
+            _syncedDays[date] = true;
+            if (sig(daySets) === sig(window._allSets || [])) {
+                // The server agrees with what's drawn: a suggestion kept from a
+                // save that was out at a reload has been checked against it.
+                var shown = (document.getElementById('formDate') || {}).value || '';
+                if (shown === date && document.querySelector('#todayEx [data-was-saving]')) {
+                    document.querySelectorAll('#todayEx [data-was-saving]').forEach(function(r) { delete r.dataset.wasSaving; });
+                    persistUncommittedPrefills();
+                }
+                return;
+            }
             var rest = (window._allSets || []).filter(function(x) { return x.Date !== date; });
             window._allSets = rest.concat(daySets);
             if (today !== date) return; // the athlete has moved on already
