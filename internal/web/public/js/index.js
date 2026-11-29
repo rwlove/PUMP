@@ -2282,9 +2282,7 @@ function commitUncommittedEntry(entry) {
             var stored = readStoredPrefills(day);
             var mine = stored.filter(function(p) { return p.pid === pid; })[0];
             if (mine && [mine.weight, mine.reps, mine.addedWeight || ''].join('|') !== sentNums) {
-                var fe = readFailedEdits(day);
-                fe[String(out.id)] = { weight: mine.weight, reps: mine.reps, added: mine.addedWeight, msg: '' };
-                writeFailedEdits(day, fe);
+                sendOffscreenEdit(day, out.id, body, mine);
             }
             writeStoredPrefills(day, stored.filter(function(p) { return p.pid !== pid; }));
             // Its "Saving…" ends here too (the day shown may have nothing of
@@ -2307,8 +2305,20 @@ function commitUncommittedEntry(entry) {
         saveStatus('saved', 'Saved');
     }).catch(function(err) {
         delete _createsInFlight[pid];
-        // Removed while saving, and it didn't save: nothing left to do.
-        if (_removedCreates[pid]) { delete _removedCreates[pid]; settleSaveStatus(); return; }
+        // Removed while saving, and it didn't save. Still in its Undo window,
+        // the removed copy is marked so Undo brings it back as "not saved"
+        // with Retry; past it, there's nothing left to do.
+        var rmF = _removedCreates[pid];
+        if (rmF) {
+            delete _removedCreates[pid];
+            if (_pendingDelete && _pendingDelete.items.indexOf(rmF) !== -1) {
+                rmF.entry.dataset.saving = 'false';
+                rmF.entry.dataset.touched = 'true';
+                markEntryFailed(rmF.entry, function() { return commitUncommittedEntry(rmF.entry); }, err);
+            }
+            settleSaveStatus();
+            return;
+        }
         var cur = onScreen();
         if (!cur) {
             // Kept "Not saved" for its day (with its Retry when it's shown
@@ -2341,6 +2351,39 @@ var _syncedDays = {};
 // Rows removed (×) while their create was out, by token: the reply deletes
 // the set (or hands it to the open Undo) instead of logging it.
 var _removedCreates = {};
+// sendOffscreenEdit sends numbers corrected while a ✓ was saving, when the
+// set landed with its day no longer shown. Kept for its day first (sent
+// again on that day's next load if this fails or the page goes), and a
+// failure is named on the day shown.
+function sendOffscreenEdit(day, sid, sent, mine) {
+    sid = String(sid);
+    var fe = readFailedEdits(day);
+    fe[sid] = { weight: mine.weight, reps: mine.reps, added: mine.addedWeight, msg: '' };
+    writeFailedEdits(day, fe);
+    var body = { Name: sent.Name, Weight: mine.weight || '0', Reps: parseInt(mine.reps, 10) || 0, Note: sent.Note || '' };
+    if (sent.AddedWeight !== undefined) body.AddedWeight = (mine.addedWeight === undefined || mine.addedWeight === '') ? '0' : mine.addedWeight;
+    _patchInFlight[sid] = (_patchInFlight[sid] || 0) + 1;
+    refreshIdleStatus();
+    fetch('/api/sets/' + sid, { method: 'PATCH', headers: writeHeaders(), body: JSON.stringify(body) })
+        .then(function(r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            dropFailedEdit(day, sid);
+            var cached = (window._allSets || []).find(function(x) { return String(x.ID) === sid; });
+            if (cached) { cached.Weight = body.Weight; cached.Reps = body.Reps; if (body.AddedWeight !== undefined) cached.AddedWeight = body.AddedWeight; }
+        })
+        .catch(function(err) {
+            var m = readFailedEdits(day);
+            if (m[sid]) { m[sid].msg = err && err.message ? err.message : 'failed'; writeFailedEdits(day, m); }
+            var shown = (document.getElementById('formDate') || {}).value || '';
+            if (shown !== day) {
+                var lu = getLeftUnsaved(), same = lu && lu.day === day;
+                var nFailed = Object.keys(m).filter(function(k) { return m[k].msg; }).length;
+                setLeftUnsaved({ day: day, sets: same ? (lu.sets != null ? lu.sets : lu.n || 0) : 0, changes: Math.max(1, nFailed) });
+                syncLeftUnsaved(shown);
+            }
+        })
+        .finally(function() { if (_patchInFlight[sid] && !--_patchInFlight[sid]) delete _patchInFlight[sid]; settleSaveStatus(); });
+}
 // rowNums is a row's typed numbers, for telling whether they changed.
 function rowNums(entry) {
     var v = function(n) { var i = entry.querySelector('input[name="' + n + '"]'); return i ? i.value : ''; };

@@ -623,7 +623,9 @@
       if (mcb) { mcb.disabled = false; mcb.textContent = 'Mark complete → ' + (mcb.getAttribute('data-next') || ''); }
       saveStatus('error', 'Plan didn\'t advance', err);
       var t = document.querySelector('#saveErrorBanner .save-error-text');
-      if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete and the plan didn\'t advance. ' + why + ' Your logged sets are saved.';
+      // (Only claimed when there are logged sets to speak of.)
+      var nLogged = document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length;
+      if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete and the plan didn\'t advance. ' + why + (nLogged ? ' Your logged sets are saved.' : '');
       setRetryAction(function() { doMarkComplete(date, sessionID); });
     };
     var advance = function() {
