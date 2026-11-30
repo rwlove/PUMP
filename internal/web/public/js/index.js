@@ -2695,9 +2695,14 @@ function deleteSetByIdShown(id, name, day) {
 // forgetSavedSet drops a deleted set from the page's in-memory copy of the
 // log, which day changes redraw from; without it a deleted (or rolled-back)
 // set came back as logged on the next visit to its day.
+// Sets deleted this visit, by id: a trainer report for one (it was still
+// loaded on it) becomes a new set of that exercise instead of vanishing.
+var _forgottenSets = {};
 function forgetSavedSet(id) {
     id = parseInt(id, 10);
     if (!id) return;
+    var was = (window._allSets || []).find(function(x) { return x.ID === id; });
+    if (was) _forgottenSets[id] = was;
     // A kept (unsaved) edit for a set that's gone has nothing to save to.
     try {
         Object.keys(sessionStorage).filter(function(k) { return k.indexOf('pumpFailedEdits:') === 0; })

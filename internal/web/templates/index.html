@@ -404,6 +404,13 @@
         keepReps: it.TargetReps > 0,
       }); // one set per routine item
     });
+    // Say it was added, and bring its first set into view (as Start plan does).
+    var n = (r.Items || []).length;
+    var liveR = document.getElementById('reorderStatus');
+    if (liveR) { liveR.textContent = ''; requestAnimationFrame(function() { liveR.textContent = 'Added ' + r.Name + ': ' + n + (n === 1 ? ' set.' : ' sets.'); }); }
+    var rows = document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted');
+    var firstNew = rows.length >= n ? rows[rows.length - n] : null;
+    if (firstNew) firstNew.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
   // ── Training queue ───────────────────────────────────────────────────────
   // The "Start plan" button loads the cursor (next-up) session; the split
@@ -576,7 +583,9 @@
       title: 'Mark ' + label + ' complete?',
       // One line per fact, no double counting: failed saves are part of
       // what gets left off.
-      body: (edited.length ? (edited.length === 1 ? 'Your edited suggestion will be logged: ' : edited.length + ' edited suggestions will be logged: ') +
+      body: (edited.length ? (edited.every(function(e) { return e.dataset.voltraReps === '1'; })
+                ? (edited.length === 1 ? 'The set the trainer recorded will be logged: ' : 'The ' + edited.length + ' sets the trainer recorded will be logged: ')
+                : (edited.length === 1 ? 'Your edited suggestion will be logged: ' : edited.length + ' edited suggestions will be logged: ')) +
                 editedTxt.join('; ') + '. Cancel to change or remove ' + (edited.length === 1 ? 'it' : 'them') + ' first.\n' : '') +
         ((dropped + failedRows) ? leftOffText(dropped + failedRows) +
                 ' will be left off' + (failedRows ? ' (' + failedRows + ' failed to save; Cancel to retry first)' : '') + '.\n'

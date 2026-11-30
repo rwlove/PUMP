@@ -109,6 +109,8 @@ function voltraDecorate(entry) {
             wIn.value = String(Math.round(Number(wIn.value)));
         }
         wIn.addEventListener('input', function() { voltraPaint(entry); });
+        var rIn = entry.querySelector('input[name="reps"]');
+        if (rIn) rIn.addEventListener('input', function() { voltraChip(entry); });
         wIn.addEventListener('change', function() { voltraWholePound(entry); });
     }
 
@@ -242,6 +244,15 @@ function voltraMaybeApplyCompletion(state) {
     voltraStore('pumpVoltraLastApplied', JSON.stringify({ seq: seq, sid: sid0, reps: state.CompletedReps }));
 
     var entry = voltraEntryBySetId(state.CompletedSetID || 0);
+    // The set the trainer was loaded on was removed (deleted, or in its Undo
+    // window): this is a set Rob did, so it goes to that exercise as a row
+    // to ✓ rather than into a set that's gone.
+    var gone = voltraGoneSet(sid0);
+    if (gone) {
+        if (gone.Date && !voltraLiveDay(gone.Date)) return;
+        voltraRecordedForGone(gone, state.CompletedReps, state.WeightLb || gone.Weight);
+        return;
+    }
     // Reps are only written into a set on the day being trained: a set on
     // an older day is never overwritten by what the trainer reports now.
     var sidD = state.CompletedSetID || 0;
@@ -283,6 +294,7 @@ function voltraMaybeApplyCompletion(state) {
 
     var repsInput = entry.querySelector('input[name="reps"]');
     if (repsInput) repsInput.value = state.CompletedReps;
+    entry.dataset.voltraRepsN = String(state.CompletedReps);
     entry.dataset.source = 'voltra';
     markDirty(entry);
     scheduleAutosave();
@@ -342,6 +354,39 @@ function voltraExtraSet(entry, reps, weight) {
     return true;
 }
 
+// voltraGoneSet returns a removed set's record (its Undo still open, its
+// delete done or failing), or null.
+function voltraGoneSet(sid) {
+    if (!sid) return null;
+    if (typeof _pendingDelete === 'object' && _pendingDelete) {
+        var it = _pendingDelete.items.find(function(x) { return String(x.entry.dataset.setId) === String(sid); });
+        if (it) return (window._allSets || []).find(function(x) { return x.ID === sid; }) ||
+            { Name: (it.entry.querySelector('input[name="name"]') || {}).value, Weight: (it.entry.querySelector('input[name="weight"]') || {}).value, Date: it.date };
+    }
+    if (typeof _forgottenSets === 'object' && _forgottenSets[sid]) return _forgottenSets[sid];
+    return null;
+}
+// voltraRecordedForGone puts a set the trainer recorded on a removed set into
+// that exercise's group as a row to ✓ (a new group when there's none left).
+function voltraRecordedForGone(gone, reps, weight) {
+    var shown = (document.getElementById('formDate') || {}).value || '';
+    if (gone.Date && gone.Date !== shown) return;
+    var anchor = Array.prototype.find.call(document.querySelectorAll('#todayEx .workout-entry'), function(r) {
+        return ((r.querySelector('input[name="name"]') || {}).value || '') === gone.Name && r.closest('.workout-entry-group');
+    });
+    if (anchor && voltraExtraSet(anchor, reps, weight)) return;
+    if (typeof addExercise !== 'function') return;
+    var row = addExercise(gone.Name, String(weight || ''), String(reps), gone.WorkoutColor || '', true, undefined, { keepWeight: true, keepReps: true });
+    if (!row) return;
+    row.dataset.touched = 'true';
+    row.dataset.voltraReps = '1';
+    row.dataset.voltraRepsN = String(reps);
+    row.dataset.source = 'voltra';
+    voltraPaint(row);
+    if (typeof persistUncommittedPrefills === 'function') persistUncommittedPrefills();
+    voltraStickyNote(row, 'The trainer recorded another set: ' + reps + ' reps at ' + weight + ' lb. Tap ✓ to log it.');
+}
+
 // voltraMissedNote says that sets the trainer recorded didn't reach this
 // page (it only gets the latest), so Rob can add them.
 function voltraMissedNote(entry, n) {
@@ -389,6 +434,7 @@ function voltraChip(entry) {
         chip.className = 'voltra-updated-chip';
         chip.textContent = 'Updated by Voltra';
         chip.setAttribute('title', 'Reps filled in by the Voltra trainer');
+        // (Retitled below when Rob has changed the trainer's count.)
         var ctl = entry.querySelector('.voltra-ctl');
         var metaLine = entry.querySelector('.entry-meta');
         if (metaLine) metaLine.insertBefore(chip, metaLine.firstChild);
@@ -396,6 +442,14 @@ function voltraChip(entry) {
         else controls.appendChild(chip);
     } else if (!has && chip) {
         chip.remove();
+    }
+    // Reps Rob changed from the trainer's count say so (the set stays
+    // trainer-sourced, so a later report never writes over his number).
+    if (chip) {
+        var n = entry.dataset.voltraRepsN, r = (entry.querySelector('input[name="reps"]') || {}).value || '';
+        var edited = n && r !== '' && String(r) !== String(n);
+        chip.textContent = edited ? 'Edited (trainer: ' + n + ')' : 'Updated by Voltra';
+        chip.setAttribute('title', edited ? 'You changed the reps the Voltra trainer recorded' : 'Reps filled in by the Voltra trainer');
     }
 }
 
@@ -1069,6 +1123,9 @@ function voltraPaint(entry) {
     var loaded = armed && !!_voltraState.Loaded;
     // Requested but not (yet) confirmed — the mid-flight and the failing cases.
     var pending = armed && !loaded && !!_voltraState.WantLoad;
+    // A set the trainer already finished, now unloaded: it's done, not the
+    // one to load next (that's the next set's Load).
+    if (armed && !loaded && !pending && voltraDoneHas(sid)) armed = false;
 
     // The armed-but-not-yet-loaded set is the one you are on now ("current"):
     // highlighted green so it reads as the active set after an auto-advance.

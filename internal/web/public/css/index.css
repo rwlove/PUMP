@@ -1134,7 +1134,10 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 }
 
 .entry-note-clear {
-  padding: 0 4px;
+  /* At least 24×24 to tap (WCAG 2.5.8). */
+  padding: 6px 8px;
+  min-width: 24px;
+  min-height: 24px;
   border-radius: 0;
   line-height: 1;
 }
