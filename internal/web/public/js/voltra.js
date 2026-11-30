@@ -132,6 +132,12 @@ function voltraBindRowClick(entry) {
         // only applies to sets already logged. A suggestion is logged and
         // loaded by its Load button (or ✓).
         if (entry.classList.contains('entry-uncommitted') || !voltraSetId(entry)) return;
+        // The set already armed: a tap on its row (dismissing the keyboard)
+        // must never re-arm it — that would change the motor's weight under
+        // load. Only Unload/Load change a loaded set's weight.
+        if (_voltraState && _voltraState.ArmedSetID === voltraSetId(entry)) return;
+        // Nor point the trainer elsewhere while it's holding a load.
+        if (_voltraState && (_voltraState.Loaded || _voltraState.WantLoad)) return;
         voltraArm(entry);
     });
 }
@@ -755,7 +761,9 @@ function voltraToggleLoad(entry) {
     // clear statement of which set you are about to do. The arm must succeed
     // before we load: a failed arm that still proceeded would tell the motor
     // to engage at a weight PUMP never attributed to a set.
-    var pre = (_voltraState.ArmedSetID === sid)
+    // (Also when this set is armed but the trainer holds another weight —
+    // the row was changed since: Load puts the row's weight on it.)
+    var pre = (_voltraState.ArmedSetID === sid && !(wantLoad && _voltraState.WeightLb && Number(_voltraState.WeightLb) !== Number(voltraWeight(entry))))
         ? Promise.resolve()
         : fetch('/api/voltra/arm', {
               method: 'POST', headers: writeHeaders(),

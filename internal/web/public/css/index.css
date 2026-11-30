@@ -1425,7 +1425,9 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
    dictate mic (only shown on the latest logged set) stays off them unless
    the row is being edited. */
 @media (max-width: 575.98px) {
-  .workout-entry.voltra-set:not(:focus-within) .entry-mic-btn:not(.recording) { display: none; }
+  /* (Hidden but holding its place: shown on focus, it would grow the row
+     and move Unload/Load out from under a finger mid-tap.) */
+  .workout-entry.voltra-set:not(:focus-within) .entry-mic-btn:not(.recording) { visibility: hidden; }
   /* The sticky bar already says "Not saved"; the header word would push
      "Add exercise" onto its own line. Row alerts still announce failures. */
   body:has(#barSaveError:not([hidden])) #saveStatus.error { display: none; }

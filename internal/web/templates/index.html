@@ -579,6 +579,9 @@
     // The sets the dialog reports as failed: only these are left off on OK
     // (one that fails while it's open wasn't described, so it still stops).
     var failedAtOpen = Array.prototype.slice.call(document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted.entry-save-failed'));
+    // The trainer still holding a load at the end of the workout.
+    var trainerHeld = typeof _voltraState === 'object' && _voltraState && _voltraState.ArmedSetID &&
+      (_voltraState.Loaded || _voltraState.WantLoad) && (typeof voltraLiveDay !== 'function' || voltraLiveDay());
     pumpConfirm({
       title: 'Mark ' + label + ' complete?',
       // One line per fact, no double counting: failed saves are part of
@@ -595,6 +598,7 @@
         (savingNow ? (savingNow === 1 ? '1 set is still saving; completing waits for it.\n' : savingNow + ' sets are still saving; completing waits for them.\n') : '') +
         (failedDels ? (failedDels === 1 ? '1 set you removed is still logged' : failedDels + ' sets you removed are still logged') +
                 '; completing tries removing ' + (failedDels === 1 ? 'it' : 'them') + ' again first.\n' : '') +
+        (trainerHeld ? 'The trainer is still loaded; completing unloads it.\n' : '') +
         (next ? 'The plan moves on to ' + next + '. ' : '') + 'This can\'t be undone from the page.',
       ok: failedRows ? 'Complete without the ' + (failedRows === 1 ? 'unsaved set' : failedRows + ' unsaved sets')
         : failedEdits.length ? 'Complete without the ' + (failedEdits.length === 1 ? 'change' : 'changes')
@@ -611,6 +615,12 @@
       // "Complete without the unsaved set": the sets that failed are left
       // off as chosen, not sent again by the flush or stopped on.
       failedAtOpen.forEach(function(e) { if (e.isConnected && e.classList.contains('entry-save-failed')) e.dataset.leaveOff = '1'; });
+      // The workout's done: the trainer lets go.
+      if (trainerHeld) {
+        fetch('/api/voltra/load', { method: 'POST', headers: writeHeaders(), body: JSON.stringify({ Load: false }) })
+          .then(function() { return fetch('/api/voltra/disarm', { method: 'POST', headers: writeHeaders() }); })
+          .catch(function() {});
+      }
       doMarkComplete(mcDate, mcSession);
     });
   }
@@ -843,12 +853,12 @@
     // says the day is done.
     grp.hidden = !!disabled;
     grp.classList.toggle('d-none', !!disabled);
-    grp.querySelectorAll('button').forEach(function(b) {
+    grp.querySelectorAll('button:not(.dropdown-item)').forEach(function(b) {
       b.disabled = disabled;
       b.classList.toggle('disabled', disabled);
       b.setAttribute('aria-disabled', disabled ? 'true' : 'false');
       b.title = disabled ? 'This day is complete. You can edit its sets, but not load a new session onto it'
-                         : 'Load the next queued workout into the log';
+                         : (b.id === 'queueLoadBtn' ? 'Load the next queued workout into the log' : 'Choose another session');
       // Disabled, it drops the primary fill so it doesn't read as the action
       // to take; the completed card says why in visible text.
       if (disabled) {
