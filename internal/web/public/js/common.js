@@ -103,6 +103,7 @@ function keepOpen(url, attach, reopened) {
         if (es && es.readyState === 2) { clearTimeout(timer); timer = null; connect(); }
     }
     window.addEventListener('online', kick);
+    (window._keepOpenKicks = window._keepOpenKicks || []).push(kick);
     document.addEventListener('visibilitychange', function() { if (!document.hidden) kick(); });
     connect();
     return { stream: function() { return es; } };

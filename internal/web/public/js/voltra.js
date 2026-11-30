@@ -368,7 +368,7 @@ function voltraExtraSet(entry, reps, weight) {
     if (typeof persistUncommittedPrefills === 'function') persistUncommittedPrefills();
     voltraStickyNote(next, 'The trainer recorded another set: ' + reps + ' reps at ' + w + ' lb. Tap ✓ to log it.');
     if (typeof refreshIdleStatus === 'function') refreshIdleStatus();
-    return true;
+    return next;
 }
 
 // voltraGoneSet returns a removed set's record (its Undo still open, its
@@ -385,13 +385,21 @@ function voltraGoneSet(sid) {
 }
 // voltraRecordedForGone puts a set the trainer recorded on a removed set into
 // that exercise's group as a row to ✓ (a new group when there's none left).
+var _goneRows = {};
 function voltraRecordedForGone(gone, reps, weight) {
     var shown = (document.getElementById('formDate') || {}).value || '';
-    if (gone.Date && gone.Date !== shown) return;
+    if (gone.Date && gone.Date !== shown) {
+        // Its day isn't shown: kept, and put on that day when it is.
+        var pe = voltraPendingExtras();
+        pe.push({ gone: { ID: gone.ID, Name: gone.Name, Date: gone.Date, Weight: gone.Weight, WorkoutColor: gone.WorkoutColor }, reps: reps, weight: weight });
+        voltraSetPendingExtras(pe);
+        return;
+    }
     var anchor = Array.prototype.find.call(document.querySelectorAll('#todayEx .workout-entry'), function(r) {
         return ((r.querySelector('input[name="name"]') || {}).value || '') === gone.Name && r.closest('.workout-entry-group');
     });
-    if (anchor && voltraExtraSet(anchor, reps, weight)) return;
+    var got = anchor && voltraExtraSet(anchor, reps, weight);
+    if (got) { if (gone.ID) _goneRows[gone.ID] = got; return; }
     if (typeof addExercise !== 'function') return;
     var row = addExercise(gone.Name, String(weight || ''), String(reps), gone.WorkoutColor || '', true, undefined, { keepWeight: true, keepReps: true });
     if (!row) return;
@@ -402,11 +410,14 @@ function voltraRecordedForGone(gone, reps, weight) {
     voltraPaint(row);
     if (typeof persistUncommittedPrefills === 'function') persistUncommittedPrefills();
     voltraStickyNote(row, 'The trainer recorded another set: ' + reps + ' reps at ' + weight + ' lb. Tap ✓ to log it.');
+    if (gone.ID) _goneRows[gone.ID] = row;
 }
 
 // voltraMissedNote says that sets the trainer recorded didn't reach this
 // page (it only gets the latest), so Rob can add them.
+var _voltraMissed = {};
 function voltraMissedNote(entry, n, quiet) {
+    if (entry.dataset.setId) _voltraMissed[entry.dataset.setId] = n;
     // (Quiet when another note follows at once: it's said with that one.)
     if (quiet) _voltraSayFirst = (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page.';
     voltraStickyNote(entry, (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page while it was away (only the latest did). Add ' + (n === 1 ? 'it' : 'them') + ' with + Add set.', quiet);
@@ -652,7 +663,7 @@ function voltraToggleLoad(entry) {
     }
     var staleNote = entry.querySelector('.voltra-note');
     if (staleNote) staleNote.remove();
-    if (sidNow) delete _voltraNotLoaded[String(sidNow)];
+    if (sidNow) { delete _voltraNotLoaded[String(sidNow)]; delete _voltraMissed[String(sidNow)]; }
     // This tap's own blur just rounded a typed fraction: show the whole-pound
     // number and let the next tap load it, rather than loading a weight Rob
     // didn't type without asking.
@@ -1021,7 +1032,7 @@ function voltraStickyNote(entry, msg, quiet) {
     var drop = function() {
         if (note.parentNode) note.remove();
         entry.removeEventListener('input', drop);
-        if (entry.dataset.setId) delete _voltraNotLoaded[entry.dataset.setId];
+        if (entry.dataset.setId) { delete _voltraNotLoaded[entry.dataset.setId]; delete _voltraMissed[entry.dataset.setId]; }
     };
     entry.addEventListener('input', drop);
     if (quiet) return;
@@ -1043,11 +1054,25 @@ function voltraNoteNotLoaded(id) {
 }
 var _voltraAdvanceOnShow = 0;
 function voltraApplyNotLoaded(quiet) {
+    // Missed-set notes stay on their set across redraws.
+    Object.keys(_voltraMissed).forEach(function(id) {
+        var mr = voltraEntryBySetId(Number(id));
+        if (mr && !mr.querySelector('.voltra-note')) {
+            var n = _voltraMissed[id];
+            voltraStickyNote(mr, (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page while it was away (only the latest did). Add ' + (n === 1 ? 'it' : 'them') + ' with + Add set.', true);
+        }
+    });
     // Extra sets recorded while this day wasn't shown.
     var pe = voltraPendingExtras();
     if (pe.length) {
         var keep = [];
         pe.forEach(function(x) {
+            if (x.gone) {
+                var shownG = (document.getElementById('formDate') || {}).value || '';
+                if (shownG === x.gone.Date && document.querySelector('#todayEx .workout-entry')) voltraRecordedForGone(x.gone, x.reps, x.weight);
+                else keep.push(x);
+                return;
+            }
             // (Kept until its row is drawn and grouped.)
             var row = voltraEntryBySetId(x.id);
             if (!(row && voltraExtraSet(row, x.reps, x.weight))) keep.push(x);

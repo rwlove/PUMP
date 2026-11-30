@@ -32,6 +32,8 @@ var _patchInFlight = {};
         };
         var p = f0.apply(this, arguments);
         p.then(done, done);
+        // PUMP answered: any live stream it closed while away reopens now.
+        p.then(function(r) { if (r && r.ok && window._keepOpenKicks) window._keepOpenKicks.forEach(function(k) { k(); }); }, function() {});
         return p;
     };
 })();
@@ -1803,6 +1805,17 @@ function undoPendingDelete() {
         var it = p.items[i];
         restoreDeletedEntry(it);
         if (it.entry.dataset.pid) { delete _removedCreates[it.entry.dataset.pid]; forgetRemovedCreate(it.entry.dataset.pid); }
+        // The trainer reported this set while it was removed: its reps go
+        // back onto it, and the stand-in row to ✓ goes.
+        var sidU = it.entry.dataset.setId;
+        var standIn = sidU && typeof _goneRows === 'object' && _goneRows[sidU];
+        if (standIn && standIn.isConnected && !standIn.dataset.setId) {
+            var rU = it.entry.querySelector('input[name="reps"]'), rS = standIn.querySelector('input[name="reps"]');
+            if (rU && rS) { rU.value = rS.value; it.entry.dataset.source = 'voltra'; markDirty(it.entry); scheduleAutosave(); }
+            standIn.remove();
+            delete _goneRows[sidU];
+            persistUncommittedPrefills();
+        }
         if (!it.deferApi && !window._autoLog) markDirty(it.entry);
     }
     afterEntriesChanged();
@@ -3728,6 +3741,15 @@ function openSetsStream() {
 function syncDayFromServer(date, tries) {
     tries = tries || 0;
     var seq0 = _writeSeq;
+    // Something on the page is still to be sent (a change waiting on the
+    // autosave timer, a dirty row, an open Undo): a redraw now would throw
+    // it away. Send what's waiting and ask again once it has gone out.
+    var shownS = (document.getElementById('formDate') || {}).value || '';
+    if (shownS === date && (_saveTimer || _pendingDelete || document.querySelector('#todayEx .workout-entry[data-dirty="true"]:not(.entry-save-failed)'))) {
+        if (_saveTimer && typeof flushPendingSave === 'function') flushPendingSave();
+        if (tries < 75) setTimeout(function() { syncDayFromServer(date, tries + 1); }, 800);
+        return;
+    }
     if (_writesInFlight > 0) {
         if (tries < 75) setTimeout(function() { syncDayFromServer(date, tries + 1); }, 800);
         return;
@@ -3746,7 +3768,8 @@ function syncDayFromServer(date, tries) {
             // copy is merged under them rather than skipped.
             var sig = function(list) {
                 return list.filter(function(x) { return x.Date === date; })
-                    .map(function(x) { return [x.ID, x.Name, x.Weight, x.Reps, x.AddedWeight, x.Note, x.Pending].join('|'); })
+                    // (Pending as a boolean: a set this page made has none.)
+                    .map(function(x) { return [x.ID, x.Name, x.Weight, x.Reps, x.AddedWeight, x.Note, !!x.Pending].join('|'); })
                     .sort().join('\n');
             };
             _syncedDays[date] = true;
