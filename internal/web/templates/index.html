@@ -475,6 +475,9 @@
     var id = s.ID;
     markScaffolded('session', id);
     window._activeSessionID = id;
+    // The session picked for this day is kept for it: a reload or a day
+    // round-trip comes back to it, not to the plan's next-up session.
+    try { window.sessionStorage.setItem('pumpPickedSession:' + ((document.getElementById('formDate') || {}).value || ''), String(id)); } catch (_) {}
     s.Items.forEach(function(it) {
       var ex = (window._allExs || []).find(function(e) { return e.ID === it.ExerciseID; });
       var weight = (it.TargetWeight && Number(it.TargetWeight) > 0) ? it.TargetWeight : (ex ? ex.Weight : 0);
@@ -566,6 +569,9 @@
     // they're still logged on this day; Mark complete retries them first.
     var failedDels = (typeof _failedDeletes === 'object')
       ? Object.keys(_failedDeletes).filter(function(id) { var f = _failedDeletes[id]; return f.kind !== 'load' && (f.day || mcDate) === mcDate; }).length : 0;
+    // The sets the dialog reports as failed: only these are left off on OK
+    // (one that fails while it's open wasn't described, so it still stops).
+    var failedAtOpen = Array.prototype.slice.call(document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted.entry-save-failed'));
     pumpConfirm({
       title: 'Mark ' + label + ' complete?',
       // One line per fact, no double counting: failed saves are part of
@@ -595,7 +601,7 @@
       if (!ok) return;
       // "Complete without the unsaved set": the sets that failed are left
       // off as chosen, not sent again by the flush or stopped on.
-      document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted.entry-save-failed').forEach(function(e) { e.dataset.leaveOff = '1'; });
+      failedAtOpen.forEach(function(e) { if (e.isConnected && e.classList.contains('entry-save-failed')) e.dataset.leaveOff = '1'; });
       doMarkComplete(mcDate, mcSession);
     });
   }
@@ -793,8 +799,14 @@
     var tries = 0;
     (function when() {
       var now = (document.getElementById('formDate') || {}).value || '';
-      if (now === date && document.getElementById('markCompleteBtn')) { markCompleteQueue(); return; }
-      if (++tries < 40) setTimeout(when, 100);
+      var loading = document.querySelector('#todayEx .day-load-msg');
+      if (now === date && !loading && document.getElementById('markCompleteBtn')) { markCompleteQueue(); return; }
+      if (++tries < 150) { setTimeout(when, 100); return; }
+      // Never got there: say so, with the same Retry.
+      saveStatus('error', 'Plan didn\'t advance');
+      var t = document.querySelector('#saveErrorBanner .save-error-text');
+      if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete. Couldn\'t open that day; Retry to try again.';
+      setRetryAction(function() { retryCompleteOn(date); });
     })();
   }
   // completionForDate returns the completion binding for a day, or null.
@@ -864,6 +876,10 @@
     }
     if (!window._queue) { el.innerHTML = ''; return; }
     window._activeSessionID = window._queue.Current ? window._queue.Current.ID : 0;
+    // A session picked from the menu for this day stays the day's session.
+    var picked = 0;
+    try { picked = parseInt(window.sessionStorage.getItem('pumpPickedSession:' + date) || '0', 10); } catch (_) {}
+    if (picked && queueSessionById(picked)) window._activeSessionID = picked;
     // "Next up" is about today and what's ahead. A past day with nothing
     // logged gets no plan card (it read as if that day still owed Legs);
     // Start in the bar can still put the plan on it to log a missed session,
@@ -1101,15 +1117,19 @@
       var n = (r.querySelector('input[name="name"]') || {}).value || '';
       byName[n] = (byName[n] || 0) + 1;
     });
-    return items.reduce(function(sum, it) {
+    // Each logged set counts toward one plan line only: every line takes its
+    // own exercise first, then what's left goes to alternatives.
+    var got = items.map(function(it) {
       var want = it.TargetSets > 0 ? it.TargetSets : 1;
-      // Each logged set counts toward one plan line only: the exercise
-      // first, then its alternative.
       var main = Math.min(want, byName[it.ExerciseName] || 0);
       byName[it.ExerciseName] = (byName[it.ExerciseName] || 0) - main;
-      var alt = it.AltExerciseName ? Math.min(want - main, byName[it.AltExerciseName] || 0) : 0;
+      return main;
+    });
+    return items.reduce(function(sum, it, i) {
+      var want = it.TargetSets > 0 ? it.TargetSets : 1;
+      var alt = it.AltExerciseName ? Math.min(want - got[i], byName[it.AltExerciseName] || 0) : 0;
       if (alt) byName[it.AltExerciseName] -= alt;
-      return sum + main + alt;
+      return sum + got[i] + alt;
     }, 0);
   }
   // updatePlanProgress keeps the plan footer honest as the day fills in:

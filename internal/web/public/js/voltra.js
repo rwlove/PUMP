@@ -792,6 +792,10 @@ function voltraApplyNotLoaded(quiet) {
         if (doneRow) { _voltraAdvanceOnShow = 0; voltraChip(doneRow); voltraAdvance(doneRow); }
     }
     Object.keys(_voltraNotLoaded).forEach(function(id) {
+        // Gone (deleted) sets are forgotten; one whose delete failed says
+        // that instead.
+        if (typeof _failedDeletes === 'object' && _failedDeletes[id]) return;
+        if (!(window._allSets || []).some(function(x) { return String(x.ID) === id; })) { delete _voltraNotLoaded[id]; return; }
         var row = typeof rowBySetId === 'function' ? rowBySetId(id) : null;
         if (!row || row.querySelector('.voltra-note')) return;
         var w = (row.querySelector('input[name="weight"]') || {}).value || '';

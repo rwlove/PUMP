@@ -1278,7 +1278,7 @@ function pickExercise(btn, name, weight, reps, color) {
             var nameBtn = item.querySelector('.ex-name-btn');
             if (nameBtn) nameBtn.after(tag); else item.appendChild(tag);
         }
-        tag.innerHTML = '<i class="bi bi-check2" aria-hidden="true"></i>' + (n > 1 ? 'Set ' + n + ' added' : 'Added');
+        tag.innerHTML = '<i class="bi bi-check2" aria-hidden="true"></i><span class="ex-added-txt">' + (n > 1 ? 'Set ' + n + ' added' : 'Added') + '</span>';
         clearTimeout(tag._t);
         tag._t = setTimeout(function() { tag.remove(); }, 2500);
     }
@@ -1314,6 +1314,13 @@ function removeEntryWithUndo(entry, toastText) {
     // Where keyboard focus lands once the toast goes: the neighbouring row.
     var neighbour = all[idx + 1] || prev;
     var deferApi = !!(window._autoLog && entry.dataset.setId);
+    // A removed set no longer needs "tap Load" (whether or not the delete
+    // goes through).
+    if (entry.dataset.setId && typeof _voltraNotLoaded === 'object' && _voltraNotLoaded[entry.dataset.setId]) {
+        delete _voltraNotLoaded[entry.dataset.setId];
+        var vn = entry.querySelector('.voltra-note');
+        if (vn) vn.remove();
+    }
     entry.remove();
     afterEntriesChanged();
     if (!deferApi && !window._autoLog) scheduleAutosave();
@@ -1503,11 +1510,14 @@ function sendDelete(it, keepalive) {
         day: it.date || here,
         // Same render still on screen: put the original row back in place.
         restore: function() {
-            if (!rowBySetId(sid) && !document.body.contains(it.entry) &&
-                (it.date || here) === ((document.getElementById('formDate') || {}).value || '')) {
-                restoreDeletedEntry(it);
-                afterEntriesChanged();
-            }
+            whenLogIdle(function() {
+                if (!rowBySetId(sid) && !document.body.contains(it.entry) &&
+                    (it.date || here) === ((document.getElementById('formDate') || {}).value || '')) {
+                    restoreDeletedEntry(it);
+                    afterEntriesChanged();
+                    syncFailedDeletes();
+                }
+            });
         },
     });
 }
@@ -1673,9 +1683,9 @@ function syncFailedDeletesInner() {
                 if (typeof voltraPaint === 'function') voltraPaint(row);
                 syncGroupFailures(row.closest('.workout-entry-group'));
             }
-        } else if (!row) {
-            // Not on screen (another day, or not drawn here): the banner
-            // carries it, with Retry.
+        } else if (!row && (f.day || '') !== ((document.getElementById('formDate') || {}).value || '')) {
+            // Not on screen (another day): the other-day note carries it,
+            // with Retry. (One for the day shown is being drawn back in.)
             away.push(f);
         }
     });
@@ -2569,6 +2579,24 @@ window.addEventListener('load', function() {
     });
 });
 
+// whenLogIdle runs fn now, or (while a number in the log is being typed)
+// once focus has left the log's fields: drawing rows back in re-wraps the
+// groups, and moving a focused field would blur it and save a half-typed
+// number.
+function whenLogIdle(fn) {
+    var log = document.getElementById('todayEx');
+    var busy = function() { var a = document.activeElement; return log && a && log.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName); };
+    if (!busy()) { fn(); return; }
+    var later = function() {
+        setTimeout(function() {
+            if (busy()) return;
+            log.removeEventListener('focusout', later);
+            fn();
+        }, 0);
+    };
+    log.addEventListener('focusout', later);
+}
+
 // deleteSetByIdShown deletes a set the page never drew (removed while it
 // was saving). If that fails on the day shown, the day is redrawn so the
 // set appears with its "not deleted" mark and Retry.
@@ -2580,10 +2608,18 @@ function deleteSetByIdShown(id, name, day) {
         // lost), marked "not deleted" with its Retry.
         var st = (window._allSets || []).find(function(x) { return String(x.ID) === String(id); });
         if (!st) return;
-        addExercise(st.Name, st.Weight, st.Reps, st.WorkoutColor, false, st.Note,
-            { id: st.ID, source: st.Source, pending: st.Pending, confidence: st.Confidence, addedWeight: st.AddedWeight });
-        afterEntriesChanged();
-        syncFailedDeletes();
+        whenLogIdle(function() {
+            var shownNow = (document.getElementById('formDate') || {}).value || '';
+            if (shownNow !== day || rowBySetId(id) || !_failedDeletes[String(id)]) return;
+            var row = addExercise(st.Name, st.Weight, st.Reps, st.WorkoutColor, false, st.Note,
+                { id: st.ID, source: st.Source, pending: st.Pending, confidence: st.Confidence, addedWeight: st.AddedWeight });
+            // Back among the logged sets, ahead of the group's suggestions.
+            var grp = row && row.closest('.workout-entry-group');
+            var firstSugg = grp && grp.querySelector('.workout-entry.entry-uncommitted');
+            if (firstSugg && row.compareDocumentPosition(firstSugg) & Node.DOCUMENT_POSITION_PRECEDING) firstSugg.parentNode.insertBefore(row, firstSugg);
+            afterEntriesChanged();
+            syncFailedDeletes();
+        });
     };
     return deleteSetById(id, { name: name, day: day }).then(check, check);
 }
@@ -2730,6 +2766,8 @@ function persistUncommittedPrefills() {
             pid:         entry.dataset.pid || undefined,
             // Its save was a Voltra Load (the trainer is loaded after it).
             loadIntent:  entry.dataset.loadIntent === '1' || undefined,
+            // Left off by "Complete without the unsaved set".
+            leaveOff:    entry.dataset.leaveOff === '1' || undefined,
             // Its save was out when this was written (see the reload check
             // in restoreUncommittedPrefills).
             saving:      entry.dataset.saving === 'true' || entry.dataset.wasSaving === '1' || undefined,
@@ -2778,6 +2816,7 @@ function restoreUncommittedPrefills(date) {
         if (recheck && el) { el.dataset.wasSaving = '1'; el.dataset.baseMax = p.baseMax || '0'; }
         recheck = false;
         if (p.loadIntent && el) el.dataset.loadIntent = '1';
+        if (p.leaveOff && el) el.dataset.leaveOff = '1';
         if (p.pid && el) {
             el.dataset.pid = p.pid;
             // Its save is still out: a second ✓ would log it twice.

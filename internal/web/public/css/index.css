@@ -1513,6 +1513,9 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   margin-left: 0.25rem;
 }
 .ex-added .bi { margin-right: 2px; }
+/* A narrow phone keeps the exercise name whole: the tick alone (the add is
+   also announced). */
+@media (max-width: 400px) { .ex-added-txt { display: none; } }
 /* A ✓ still saving: busy, not the untouched "next" suggestion. */
 .workout-entry[data-saving="true"] .entry-confirm-btn { opacity: 0.55; pointer-events: none; }
 .workout-entry[data-saving="true"] .entry-confirm-btn::after {
