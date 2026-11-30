@@ -752,7 +752,7 @@
       var live = document.getElementById('reorderStatus');
       if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = why; }); }
       if (left.length) {
-        left.forEach(function(e) { showEntryHint(e, newSetProblem(e) || (e._bigOk + ' lb is far above anything logged for this. Check it, then tap ✓ to log it.')); });
+        left.forEach(function(e) { showEntryHint(e, newSetProblem(e) || (plausibilityProblem(e) + ' Check it, then tap ✓ to log it.')); });
         focusMissingNumber(left[0]);
       } else {
         var r = unsaved[0].querySelector('.entry-error-retry');
@@ -1112,20 +1112,36 @@
   // way the plan card counts: sets the plan asked for are "planned", the
   // rest (a routine, extra exercises) are "suggested".
   function leftOffText(n) {
-    // What each plan line still needs (its exercise, or its alternative).
-    var need = {};
-    (window._progressItems || []).forEach(function(it) { need[it.ExerciseName] = (need[it.ExerciseName] || 0) + (it.TargetSets > 0 ? it.TargetSets : 1); });
+    var items = window._progressItems || [];
+    // Logged sets by exercise (a set being taken back isn't logged).
+    var byName = {};
     document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').forEach(function(r) {
+      var sid = r.dataset.setId;
+      if (sid && typeof _failedDeletes === 'object' && _failedDeletes[sid] && _failedDeletes[sid].kind === 'load') return;
       var nm = (r.querySelector('input[name="name"]') || {}).value || '';
-      if (need[nm]) need[nm]--;
+      byName[nm] = (byName[nm] || 0) + 1;
     });
-    // Each unlogged suggestion left off is "planned" if its exercise still
-    // has plan sets to do, otherwise "suggested" (a routine, an extra).
+    // What each plan line still needs, after its own exercise and then its
+    // alternative are counted (as the plan card counts them).
+    var left = items.map(function(it) {
+      var want = it.TargetSets > 0 ? it.TargetSets : 1;
+      var m = Math.min(want, byName[it.ExerciseName] || 0); byName[it.ExerciseName] = (byName[it.ExerciseName] || 0) - m;
+      return want - m;
+    });
+    items.forEach(function(it, i) {
+      if (!it.AltExerciseName || !left[i]) return;
+      var a = Math.min(left[i], byName[it.AltExerciseName] || 0); byName[it.AltExerciseName] = (byName[it.AltExerciseName] || 0) - a;
+      left[i] -= a;
+    });
+    // Each unlogged suggestion left off is "planned" if a line still owes a
+    // set of its exercise (or that line's alternative), else "suggested".
     var planned = 0;
     document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-saving="true"])').forEach(function(r) {
       if (r.dataset.touched === 'true' && !r.classList.contains('entry-save-failed')) return;
       var nm = (r.querySelector('input[name="name"]') || {}).value || '';
-      if (need[nm] > 0) { need[nm]--; planned++; }
+      for (var i = 0; i < items.length; i++) {
+        if (left[i] > 0 && (items[i].ExerciseName === nm || items[i].AltExerciseName === nm)) { left[i]--; planned++; return; }
+      }
     });
     planned = Math.min(planned, n);
     var other = n - planned;

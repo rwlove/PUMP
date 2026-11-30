@@ -23,7 +23,15 @@ var _voltraState = {ArmedSetID: 0, WantLoad: false, Loaded: false, Error: '', Co
 // reconnect — which re-sends the current state — or any duplicate delivery
 // never applies the same set twice. This is what makes the trainer update the
 // row exactly once instead of the old sidecar appending a duplicate.
+// The last trainer completion applied, kept across page loads on this
+// device: a reload (or reopening the app) must not apply the server's last
+// completion again — as an extra set, or over a correction made since.
+// (Matched on seq, set and reps together: the server's seq restarts at 1
+// after a restart, so a bare "seq <= last" would ignore every later set.)
 var _voltraLastSeq = 0;
+function voltraLastApplied() {
+    try { return JSON.parse(window.localStorage.getItem('pumpVoltraLastApplied') || 'null'); } catch (_) { return null; }
+}
 
 // voltraFlagged reports whether an exercise is performed on the trainer.
 // Driven by the per-exercise checkbox, not the name — plenty of exercises have
@@ -203,6 +211,9 @@ function voltraMaybeApplyCompletion(state) {
     // Mark applied before doing the work: even if the arm below round-trips and
     // re-delivers this same state, the guard above now rejects it.
     _voltraLastSeq = seq;
+    var la = voltraLastApplied();
+    if (la && la.seq === seq && la.sid === (state.CompletedSetID || 0) && la.reps === state.CompletedReps) return;
+    try { window.localStorage.setItem('pumpVoltraLastApplied', JSON.stringify({ seq: seq, sid: state.CompletedSetID || 0, reps: state.CompletedReps })); } catch (_) {}
 
     var entry = voltraEntryBySetId(state.CompletedSetID || 0);
     // Reps are only written into a set on the day being trained: a set on
@@ -277,7 +288,8 @@ function voltraExtraSet(entry, reps, weight) {
     var rows = Array.prototype.slice.call(grp.querySelectorAll('.workout-entry'));
     // The next suggestion not already holding a set the trainer recorded.
     var next = rows.slice(rows.indexOf(entry) + 1).find(function(r) {
-        return r.classList.contains('entry-uncommitted') && r.dataset.saving !== 'true' && r.dataset.voltraReps !== '1';
+        return r.classList.contains('entry-uncommitted') && r.dataset.saving !== 'true' && r.dataset.voltraReps !== '1' &&
+            r.dataset.touched !== 'true' && !r.classList.contains('entry-save-failed');
     });
     if (!next && typeof addExercise === 'function') {
         var nm = entry.querySelector('input[data-exname]') || entry.querySelector('input[name="name"]');

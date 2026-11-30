@@ -769,7 +769,14 @@ function saveWorkoutPerSet(opts) {
                 // The page's copy of the day follows, so a redraw shows the
                 // saved numbers (offline too).
                 var cached = (window._allSets || []).find(function(x) { return String(x.ID) === String(sid); });
-                if (cached) { cached.Weight = body.Weight; cached.Reps = body.Reps; if (body.AddedWeight !== undefined) cached.AddedWeight = body.AddedWeight; }
+                if (cached) {
+                    cached.Weight = body.Weight; cached.Reps = body.Reps;
+                    if (body.AddedWeight !== undefined) cached.AddedWeight = body.AddedWeight;
+                    // The note and source too: a later redraw (or a retry
+                    // sent from it) mustn't put back an older note.
+                    if (body.Note !== undefined) cached.Note = body.Note;
+                    if (body.Source) cached.Source = body.Source;
+                }
             }
             if (entry.classList.contains('entry-save-failed')) clearEntryFailed(entry);
         }, function(err) {
@@ -2338,8 +2345,11 @@ function commitUncommittedEntry(entry) {
     // A tab left on today past midnight with nothing going on moves to the
     // new day first (it would otherwise log to yesterday); a workout that's
     // still going stays on its day.
+    // A row no longer on the page (the day changed under a batch) isn't sent:
+    // it would be saved to whatever day is shown now.
+    if (!entry.isConnected) return Promise.resolve();
     var shownC = (document.getElementById('formDate') || {}).value || '';
-    if (typeof followCalendar === 'function' && shownC && shownC !== localDateStr(new Date())) {
+    if (!window._completing && !_inLogAll && typeof followCalendar === 'function' && shownC && shownC !== localDateStr(new Date())) {
         followCalendar();
         if (((document.getElementById('formDate') || {}).value || '') !== shownC) return Promise.resolve();
     }
@@ -2489,6 +2499,8 @@ function commitUncommittedEntry(entry) {
     _createsInFlight[pid] = req;
     return req;
 }
+// Log all is running: its rows are one decision about the day shown.
+var _inLogAll = false;
 // Creates (✓, Load) still waiting on the server, by row token (their
 // promise: Mark complete waits for them).
 var _createsInFlight = {};
@@ -3405,9 +3417,23 @@ function logAllInGroup(group) {
                  document.querySelector('#todayEx .group-add-set');
         if (to) { to.focus({ preventScroll: true }); var tr = to.getBoundingClientRect(); if (tr.top < 80 || tr.bottom > window.innerHeight - 120) to.scrollIntoView({ block: 'center' }); }
     };
+    // An idle tab past midnight moves to the new day first, and the batch
+    // stops there (the rows it was asked about aren't on screen any more).
+    var shownL = (document.getElementById('formDate') || {}).value || '';
+    if (typeof followCalendar === 'function' && shownL && shownL !== localDateStr(new Date())) {
+        followCalendar();
+        if (((document.getElementById('formDate') || {}).value || '') !== shownL) {
+            var liveL = document.getElementById('reorderStatus');
+            if (liveL) { liveL.textContent = ''; requestAnimationFrame(function() { liveL.textContent = 'It\'s a new day: showing today. Nothing was logged.'; }); }
+            var hL = document.getElementById('workoutLogTitle');
+            if (hL) { hL.setAttribute('tabindex', '-1'); hL.focus({ preventScroll: true }); }
+            return;
+        }
+    }
+    _inLogAll = true;
     rows.reduce(function(p, row) {
         return p.then(function() { return commitUncommittedEntry(row); });
-    }, Promise.resolve()).then(function() {
+    }, Promise.resolve()).then(function() { _inLogAll = false; }, function() { _inLogAll = false; }).then(function() {
         refreshSetBadges();
         refreshWeekStreak();
         settle();
