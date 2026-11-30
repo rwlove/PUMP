@@ -1270,6 +1270,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
    difference survives colour-blindness, glare and a phone at arm's length,
    because it is a difference in *substance* rather than colour.               */
 
+.voltra-ctl[hidden] { display: none; }
 .voltra-ctl {
   display: inline-flex;
   align-items: center;

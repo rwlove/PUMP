@@ -157,6 +157,25 @@ function voltraSuggestion(entry) {
     };
 }
 
+// voltraLiveDay: the trainer is only driven from the day being trained —
+// today, or the day a workout running past midnight is held on. On any other
+// day a Voltra row is an ordinary logged set: Load there would arm an old set
+// and the next reps the trainer reported would overwrite it.
+function voltraLiveDay(day) {
+    var shown = day || (document.getElementById('formDate') || {}).value || '';
+    if (!shown) return true;
+    if (typeof localDateStr !== 'function') return true;
+    var now = localDateStr(new Date());
+    if (shown === now) return true;
+    // Yesterday, while a workout started then is still going past midnight.
+    var y = new Date(); y.setDate(y.getDate() - 1);
+    if (shown !== localDateStr(y)) return false;
+    if (typeof _stayingOnDay !== 'undefined' && _stayingOnDay === shown) return true;
+    var lastDay = '';
+    try { lastDay = window.sessionStorage.getItem('pumpLastLogDay') || ''; } catch (_) {}
+    return lastDay === shown && typeof sessionInProgress === 'function' && sessionInProgress();
+}
+
 function voltraSetId(entry) {
     var sid = entry.dataset.setId;
     return sid ? parseInt(sid, 10) : 0;
@@ -186,7 +205,27 @@ function voltraMaybeApplyCompletion(state) {
     _voltraLastSeq = seq;
 
     var entry = voltraEntryBySetId(state.CompletedSetID || 0);
-    if (!entry) return;
+    // Reps are only written into a set on the day being trained: a set on
+    // an older day is never overwritten by what the trainer reports now.
+    var sidD = state.CompletedSetID || 0;
+    var setD = (window._allSets || []).find(function(x) { return x.ID === sidD; });
+    var dayD = setD ? setD.Date : (entry ? ((document.getElementById('formDate') || {}).value || '') : '');
+    if (dayD && !voltraLiveDay(dayD)) return;
+    if (!entry) {
+        // Its day isn't shown (Rob looked at another day mid-set): the reps
+        // are written to that set by id, and the next set is armed when its
+        // day is shown again.
+        var sidC = state.CompletedSetID || 0;
+        var setC = sidC && (window._allSets || []).find(function(x) { return x.ID === sidC; });
+        if (setC && typeof sendOffscreenEdit === 'function') {
+            sendOffscreenEdit(setC.Date, sidC,
+                { Name: setC.Name, Weight: setC.Weight, Note: setC.Note || '', AddedWeight: setC.AddedWeight },
+                { weight: String(setC.Weight), reps: String(state.CompletedReps), addedWeight: setC.AddedWeight });
+            setC.Source = 'voltra';
+            _voltraAdvanceOnShow = sidC;
+        }
+        return;
+    }
 
     var repsInput = entry.querySelector('input[name="reps"]');
     if (repsInput) repsInput.value = state.CompletedReps;
@@ -263,6 +302,7 @@ function voltraEnsurePersisted(entry) {
 }
 
 function voltraArm(entry) {
+    if (!voltraLiveDay()) return;
     var sid = voltraSetId(entry);
     if (!sid && typeof newSetProblem === 'function' && newSetProblem(entry)) {
         showEntryHint(entry, newSetProblem(entry)); focusMissingNumber(entry); return;
@@ -334,6 +374,7 @@ function voltraFractional(v) {
 
 function voltraToggleLoad(entry) {
     if (entry._loadGuardUntil && Date.now() < entry._loadGuardUntil) return;
+    if (!voltraLiveDay()) return;
     // A take-back of this set is on its way: loading it now would race the
     // delete (and could delete a set that was then done).
     var sidNow = voltraSetId(entry);
@@ -742,7 +783,14 @@ function voltraNoteNotLoaded(id) {
     _voltraNotLoaded[String(id)] = true;
     voltraApplyNotLoaded(false);
 }
+var _voltraAdvanceOnShow = 0;
 function voltraApplyNotLoaded(quiet) {
+    // A set the trainer finished while its day wasn't shown: move on from it
+    // now that its row is back.
+    if (_voltraAdvanceOnShow) {
+        var doneRow = voltraEntryBySetId(_voltraAdvanceOnShow);
+        if (doneRow) { _voltraAdvanceOnShow = 0; voltraChip(doneRow); voltraAdvance(doneRow); }
+    }
     Object.keys(_voltraNotLoaded).forEach(function(id) {
         var row = typeof rowBySetId === 'function' ? rowBySetId(id) : null;
         if (!row || row.querySelector('.voltra-note')) return;
@@ -870,6 +918,15 @@ function voltraPaint(entry) {
     var btn = entry.querySelector('.voltra-load-btn');
     var status = entry.querySelector('.voltra-status');
     if (!btn || !status) return;
+    // Another day: no trainer controls (✓ and edits still work).
+    var live = voltraLiveDay();
+    var ctl = btn.closest('.voltra-ctl');
+    if (ctl) ctl.hidden = !live;
+    if (!live) {
+        entry.classList.remove('voltra-current', 'voltra-loaded');
+        status.textContent = '';
+        return;
+    }
 
     // Whenever a load is requested the button cancels it — labelled UNLOAD once
     // the motor confirms, CANCEL while it is still pending or failing. Only

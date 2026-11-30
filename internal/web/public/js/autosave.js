@@ -240,7 +240,9 @@
             debounce = setTimeout(save, 700);
         });
         form.addEventListener('change', function (e) {
-            touch(e.target);
+            // A change that brings nothing new (the input event already sent
+            // it) doesn't mark the field as part of a later failing save.
+            if (new URLSearchParams(new FormData(form)).toString() !== lastSent || debounce) touch(e.target);
             var gate = o.intercept ? o.intercept(e.target, api) : null;
             if (gate && gate.then) { gate.then(function (go) { if (go) save(); }); return; }
             save();

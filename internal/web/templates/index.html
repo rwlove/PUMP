@@ -717,7 +717,7 @@
       var touched = Array.prototype.filter.call(
         document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-touched="true"]'),
         function(e) { return !e.dataset.setId; });
-      var left = touched.filter(function(e) { return newSetProblem(e); });
+      var left = touched.filter(function(e) { return newSetProblem(e) || e._bigAsk; });
       // An edited set that didn't save, or a ✓ that was still saving when
       // this was confirmed and has since failed (the dialog couldn't say so).
       var unsaved = Array.prototype.filter.call(
@@ -739,13 +739,13 @@
       if (!left.length && !unsaved.length) { advance(); return; }
       var n = left.length || unsaved.length;
       var why = left.length
-        ? (n === 1 ? '1 edited set needs a number.' : n + ' edited sets need a number.')
+        ? (n === 1 ? '1 edited set needs a number or a check.' : n + ' edited sets need a number or a check.')
         : (n === 1 ? '1 set didn\'t save; retry it, then mark complete.' : n + ' sets didn\'t save; retry them, then mark complete.');
       stopped(why, null, true);
       var live = document.getElementById('reorderStatus');
       if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = why; }); }
       if (left.length) {
-        left.forEach(function(e) { showEntryHint(e, newSetProblem(e)); });
+        left.forEach(function(e) { showEntryHint(e, newSetProblem(e) || (e._bigOk + ' lb is far above anything logged for this. Check it, then tap ✓ to log it.')); });
         focusMissingNumber(left[0]);
       } else {
         var r = unsaved[0].querySelector('.entry-error-retry');

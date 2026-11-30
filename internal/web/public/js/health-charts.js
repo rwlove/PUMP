@@ -252,7 +252,8 @@ function renderStepsTab(period) {
                 { type: 'line', label: '7-day avg', data: hcRollingAvg(vals, 7), borderColor: hcColor('--bs-secondary-color', '#888'), borderWidth: 2, pointRadius: 0, tension: 0.3, order: 1 },
             // No legend entry for an average with nothing to draw (fewer
             // than 7 days in the range).
-            ].filter(ds => ds.type !== 'line' || ds.data.some(v => v != null && !Number.isNaN(v)))
+            // (A line needs two points to show at all.)
+            ].filter(ds => ds.type !== 'line' || ds.data.filter(v => v != null && !Number.isNaN(v)).length >= 2)
         },
         options: { responsive: true, aspectRatio: hcAspect(), scales: { x: hcAxisOpts.x, y: hcAxisOpts.yCount('Steps') }, plugins: { legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 12 } } } } }
     });

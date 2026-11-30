@@ -383,14 +383,15 @@ function refreshIdleStatus() {
     var lastLogged = anchor || (loggedRows.length ? loggedRows[loggedRows.length - 1] : null);
     loggedRows.forEach(function(r) { r.classList.toggle('is-last-logged', r === lastLogged); });
     var nextOk = loadingRow ? loadingRow.querySelector('.voltra-load-btn') : firstPending && (
-        (firstPending.classList.contains('voltra-set') && firstPending.querySelector('.voltra-load-btn')) ||
+        (firstPending.classList.contains('voltra-set') && (typeof voltraLiveDay !== 'function' || voltraLiveDay()) && firstPending.querySelector('.voltra-load-btn')) ||
         firstPending.querySelector('.entry-confirm-btn'));
     document.querySelectorAll('#todayEx .is-next').forEach(function(b) {
         if (b !== nextOk) b.classList.remove('is-next');
     });
     if (nextOk) nextOk.classList.add('is-next');
     var vHint = document.querySelector('.prefill-hint-voltra');
-    if (vHint) vHint.hidden = !document.querySelector('#todayEx .workout-entry.voltra-set.entry-uncommitted');
+    if (vHint) vHint.hidden = !document.querySelector('#todayEx .workout-entry.voltra-set.entry-uncommitted') ||
+        (typeof voltraLiveDay === 'function' && !voltraLiveDay());
     var hint = document.getElementById('prefillHint');
     // The tip has done its job once a set is logged; it stops taking room.
     if (hint) hint.hidden = prefillHintDismissed() ||
@@ -575,6 +576,29 @@ function newSetProblem(e) {
     if (r === '' || isNaN(+r) || +r < 1) return 'Enter the reps to log this set.';
     if (e.dataset.bodyweight !== 'true' && (w === '' || isNaN(+w) || +w < 0)) return 'Enter the weight to log this set.';
     return '';
+}
+// A suggested number is selected when its field is focused, so typing
+// replaces it (tapping "140" and typing 145 gave 141450).
+document.addEventListener('focusin', function(e) {
+    var t = e.target;
+    if (!t || t.tagName !== 'INPUT' || !/^(weight|reps|added_weight)$/.test(t.name || '')) return;
+    if (!t.closest('#todayEx .workout-entry.entry-uncommitted')) return;
+    setTimeout(function() { if (document.activeElement === t) { try { t.select(); } catch (_) {} } }, 0);
+});
+
+// implausibleWeight returns the typed weight when it is far above anything
+// this exercise has been done at (a slip like 141450 for 145), else ''.
+function implausibleWeight(e) {
+    var w = +((e.querySelector('input[name="weight"]') || {}).value || 0);
+    if (!(w > 0)) return '';
+    var name = (e.querySelector('input[name="name"]') || {}).value || '';
+    var ref = 0;
+    (window._allExs || []).forEach(function(x) { if (x.Name === name && +x.Weight > ref) ref = +x.Weight; });
+    (window._allSets || []).forEach(function(x) { if (x.Name === name && +x.Weight > ref) ref = +x.Weight; });
+    var m = /Target ([\d.]+) lb/.exec(e.dataset.target || '');
+    if (m && +m[1] > ref) ref = +m[1];
+    var limit = ref > 0 ? Math.max(ref * 2, ref + 50) : 1000;
+    return w > limit ? String(w) : '';
 }
 function focusMissingNumber(e) {
     // The same rules as newSetProblem: reps blank/invalid/under 1 first, then
@@ -2256,6 +2280,18 @@ function commitUncommittedEntry(entry) {
         focusMissingNumber(entry);
         return Promise.resolve();
     }
+    // A weight far above anything done before is checked once: the next ✓
+    // (or Enter) with the same number logs it.
+    var big = implausibleWeight(entry);
+    if (big && entry._bigOk !== big) {
+        entry._bigOk = big;
+        entry._bigAsk = true;
+        showEntryHint(entry, big + ' lb is far above anything logged for this. Check it, then tap ✓ again to log it.');
+        var wi = entry.querySelector('input[name="weight"]');
+        if (wi) wi.focus();
+        return Promise.resolve();
+    }
+    entry._bigAsk = false;
     // A create already in flight has no id yet; starting a second would POST the
     // same row twice. Leave it; the in-flight one wins.
     if (entry.dataset.saving === 'true') return Promise.resolve();
@@ -2583,7 +2619,12 @@ function rememberSavedSet(set) {
 // noteSetLogged records when a set was last kept (✓/Enter/Log all, or a
 // Voltra set the trainer confirmed), for the midnight rule.
 function noteSetLogged() {
-    try { window.sessionStorage.setItem('pumpLastLogAt', String(Date.now())); } catch (_) {}
+    try {
+        window.sessionStorage.setItem('pumpLastLogAt', String(Date.now()));
+        // And on which day, so a workout running past midnight is told
+        // apart from looking back at yesterday after today's workout.
+        window.sessionStorage.setItem('pumpLastLogDay', (document.getElementById('formDate') || {}).value || '');
+    } catch (_) {}
 }
 
 var _lastLoggedRow = null;
@@ -2614,8 +2655,13 @@ function markEntryCommitted(entry) {
         // The next suggestion below; past the last one, the first still left
         // (never this row's ×, where Enter would remove the set just logged).
         var next = rows.slice(rows.indexOf(entry) + 1).find(isPending) || rows.find(isPending);
+        // Nothing left to log: the card's "Add set" (never this row's ×,
+        // where a second Enter would remove the set just logged).
+        var grpL = entry.closest('.workout-entry-group');
         var to = (next && entry._viaEnter && next.querySelector('input[name="weight"]')) ||
-            (next && next.querySelector('.entry-confirm-btn')) || entry.querySelector('.entry-del-btn');
+            (next && next.querySelector('.entry-confirm-btn')) ||
+            (grpL && grpL.querySelector('.group-add-set')) || null;
+        if (!to) { var lt = document.getElementById('workoutLogTitle'); if (lt) { lt.setAttribute('tabindex', '-1'); to = lt; } }
         entry._viaEnter = false;
         if (to) to.focus({ preventScroll: true });
         // Bring the next suggested set on screen, so after ✓ the athlete is
