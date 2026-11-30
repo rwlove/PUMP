@@ -345,8 +345,26 @@ function routineItemRemove(btn) {
   if (to) to.focus();
 }
 function routineItemAdd() {
-  var exId = parseInt(document.getElementById('routineAddExercise').value, 10);
-  if (!exId) return;
+  var sel = document.getElementById('routineAddExercise');
+  var exId = parseInt(sel.value, 10);
+  if (!exId) {
+    // Nothing chosen yet: say so where the choice is made.
+    sel.focus();
+    var live = document.getElementById('routineAddHint');
+    if (!live) {
+      live = document.createElement('div');
+      live.id = 'routineAddHint';
+      live.className = 'small text-body-secondary mt-1';
+      live.setAttribute('role', 'status');
+      // Under the select's input group, not inside it.
+      (sel.closest('.input-group') || sel).insertAdjacentElement('afterend', live);
+    }
+    live.textContent = '';
+    requestAnimationFrame(function() { live.textContent = 'Choose an exercise first.'; });
+    return;
+  }
+  var hint0 = document.getElementById('routineAddHint');
+  if (hint0) hint0.textContent = '';
   document.getElementById('routineItems').appendChild(routineItemRow({ExerciseID: exId, TargetReps: 10, sets: 3}));
   document.getElementById('routineAddExercise').value = '';
 }

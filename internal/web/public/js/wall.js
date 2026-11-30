@@ -669,12 +669,17 @@
       update: upsert,
       delete: e => { if (e.id) { sets.delete(e.id); renderSets(); } },
       bulk: () => loadInitialSets(),
+      // Back after the stream was down: reload what it missed.
+      reopen: () => loadInitialSets(),
     });
   }
 
   // ─── Wall events: wake / sleep / build_changed ──────────────────────
   function openWallStream() {
-    const es = new EventSource('/api/wall/stream');
+    // Kept open across PUMP restarts (keepOpen in common.js).
+    keepOpen('/api/wall/stream', attachWallStream);
+  }
+  function attachWallStream(es) {
     es.onopen = () => { wallConnected = true; updateStatus(); };
     es.onerror = () => { wallConnected = false; updateStatus(); };
 

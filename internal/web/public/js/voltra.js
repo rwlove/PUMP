@@ -23,7 +23,26 @@ var _voltraState = {ArmedSetID: 0, WantLoad: false, Loaded: false, Error: '', Co
 // reconnect — which re-sends the current state — or any duplicate delivery
 // never applies the same set twice. This is what makes the trainer update the
 // row exactly once instead of the old sidecar appending a duplicate.
+// The last trainer completion applied, kept across page loads on this
+// device: a reload (or reopening the app) must not apply the server's last
+// completion again — as an extra set, or over a correction made since.
+// (Matched on seq, set and reps together: the server's seq restarts at 1
+// after a restart, so a bare "seq <= last" would ignore every later set.)
 var _voltraLastSeq = 0;
+var _voltraBoot = '';
+function voltraLastApplied() {
+    try { return JSON.parse(voltraLoad('pumpVoltraLastApplied') || 'null'); } catch (_) { return null; }
+}
+// Device storage shared by this device's tabs, with the session's as a
+// fallback when it's blocked.
+function voltraLoad(k) {
+    try { var v = window.localStorage.getItem(k); if (v != null) return v; } catch (_) {}
+    try { return window.sessionStorage.getItem(k); } catch (_) { return null; }
+}
+function voltraStore(k, v) {
+    try { window.localStorage.setItem(k, v); return; } catch (_) {}
+    try { window.sessionStorage.setItem(k, v); } catch (_) {}
+}
 
 // voltraFlagged reports whether an exercise is performed on the trainer.
 // Driven by the per-exercise checkbox, not the name — plenty of exercises have
@@ -91,6 +110,8 @@ function voltraDecorate(entry) {
             wIn.value = String(Math.round(Number(wIn.value)));
         }
         wIn.addEventListener('input', function() { voltraPaint(entry); });
+        var rIn = entry.querySelector('input[name="reps"]');
+        if (rIn) rIn.addEventListener('input', function() { voltraChip(entry); });
         wIn.addEventListener('change', function() { voltraWholePound(entry); });
     }
 
@@ -111,6 +132,12 @@ function voltraBindRowClick(entry) {
         // only applies to sets already logged. A suggestion is logged and
         // loaded by its Load button (or ✓).
         if (entry.classList.contains('entry-uncommitted') || !voltraSetId(entry)) return;
+        // The set already armed: a tap on its row (dismissing the keyboard)
+        // must never re-arm it — that would change the motor's weight under
+        // load. Only Unload/Load change a loaded set's weight.
+        if (_voltraState && _voltraState.ArmedSetID === voltraSetId(entry)) return;
+        // Nor point the trainer elsewhere while it's holding a load.
+        if (_voltraState && (_voltraState.Loaded || _voltraState.WantLoad)) return;
         voltraArm(entry);
     });
 }
@@ -157,6 +184,25 @@ function voltraSuggestion(entry) {
     };
 }
 
+// voltraLiveDay: the trainer is only driven from the day being trained —
+// today, or the day a workout running past midnight is held on. On any other
+// day a Voltra row is an ordinary logged set: Load there would arm an old set
+// and the next reps the trainer reported would overwrite it.
+function voltraLiveDay(day) {
+    var shown = day || (document.getElementById('formDate') || {}).value || '';
+    if (!shown) return true;
+    if (typeof localDateStr !== 'function') return true;
+    var now = localDateStr(new Date());
+    if (shown === now) return true;
+    // Yesterday, while a workout started then is still going past midnight.
+    var y = new Date(); y.setDate(y.getDate() - 1);
+    if (shown !== localDateStr(y)) return false;
+    if (typeof _stayingOnDay !== 'undefined' && _stayingOnDay === shown) return true;
+    var lastDay = '';
+    try { lastDay = window.sessionStorage.getItem('pumpLastLogDay') || ''; } catch (_) {}
+    return lastDay === shown && typeof sessionInProgress === 'function' && sessionInProgress();
+}
+
 function voltraSetId(entry) {
     var sid = entry.dataset.setId;
     return sid ? parseInt(sid, 10) : 0;
@@ -180,22 +226,235 @@ function voltraEntryBySetId(sid) {
 // set. Nothing here creates a row — the set the athlete already has is updated.
 function voltraMaybeApplyCompletion(state) {
     var seq = state.CompletedSeq || 0;
+    // No completion yet in this run of PUMP: after the page has seen one,
+    // that's a restart (a running PUMP's count never goes back to 0).
+    if (!seq) { if (_voltraLastSeq > 0) _voltraLastSeq = 0; if (state.Boot) _voltraBoot = state.Boot; return; }
+    // A new run of PUMP (it restarted; its count starts again at 1): the
+    // page's guard starts again too.
+    if (state.Boot && state.Boot !== _voltraBoot) {
+        if (_voltraBoot) _voltraLastSeq = 0;
+        _voltraBoot = state.Boot;
+    }
     if (seq <= _voltraLastSeq) return;
+    // Sets the trainer recorded while this page wasn't listening (a locked
+    // phone) come through as a jump: only the last one's reps are here.
+    var missed = _voltraLastSeq > 0 ? seq - _voltraLastSeq - 1 : 0;
+    var firstSeen = _voltraLastSeq === 0;
     // Mark applied before doing the work: even if the arm below round-trips and
     // re-delivers this same state, the guard above now rejects it.
     _voltraLastSeq = seq;
+    var sid0 = state.CompletedSetID || 0;
+    var la = voltraLastApplied();
+    // Already applied (this device, or another tab of it): the set is done.
+    if (la && la.seq === seq && la.sid === sid0 && la.reps === state.CompletedReps && (la.boot || '') === (state.Boot || '')) { voltraDoneAdd(sid0); return; }
+    // The first report a page sees, for a set already saved from the trainer
+    // (another device, or a page without storage, applied it): that's the
+    // server's last report, not a new set — never written over the set
+    // (Rob may have corrected it since).
+    var set0 = (window._allSets || []).find(function(x) { return x.ID === sid0; });
+    if (firstSeen && set0 && set0.Source === 'voltra') { voltraDoneAdd(sid0); return; }
+    voltraStore('pumpVoltraLastApplied', JSON.stringify({ seq: seq, sid: sid0, reps: state.CompletedReps, boot: state.Boot || '' }));
 
     var entry = voltraEntryBySetId(state.CompletedSetID || 0);
-    if (!entry) return;
+    // The set the trainer was loaded on was removed (deleted, or in its Undo
+    // window): this is a set Rob did, so it goes to that exercise as a row
+    // to ✓ rather than into a set that's gone.
+    var gone = voltraGoneSet(sid0);
+    if (gone) {
+        if (gone.Date && !voltraLiveDay(gone.Date)) return;
+        voltraRecordedForGone(gone, state.CompletedReps, state.WeightLb || gone.Weight);
+        return;
+    }
+    // Reps are only written into a set on the day being trained: a set on
+    // an older day is never overwritten by what the trainer reports now.
+    var sidD = state.CompletedSetID || 0;
+    var setD = (window._allSets || []).find(function(x) { return x.ID === sidD; });
+    var dayD = setD ? setD.Date : (entry ? ((document.getElementById('formDate') || {}).value || '') : '');
+    if (dayD && !voltraLiveDay(dayD)) return;
+    if (!entry) {
+        // Its day isn't shown (Rob looked at another day mid-set): the reps
+        // are written to that set by id, and the next set is armed when its
+        // day is shown again.
+        var sidC = state.CompletedSetID || 0;
+        var setC = sidC && (window._allSets || []).find(function(x) { return x.ID === sidC; });
+        if (setC && voltraDoneHas(sidC)) {
+            // Another set on the still-loaded trainer: kept until its day is
+            // shown, then put on the next row to ✓.
+            var pe = voltraPendingExtras();
+            pe.push({ id: sidC, reps: state.CompletedReps, weight: state.WeightLb || setC.Weight });
+            voltraSetPendingExtras(pe);
+            return;
+        }
+        if (setC && typeof sendOffscreenEdit === 'function') {
+            voltraDoneAdd(sidC);
+            sendOffscreenEdit(setC.Date, sidC,
+                { Name: setC.Name, Weight: setC.Weight, Note: setC.Note || '', AddedWeight: setC.AddedWeight },
+                { weight: String(setC.Weight), reps: String(state.CompletedReps), addedWeight: setC.AddedWeight },
+                { repsOnly: true });
+            setC.Source = 'voltra';
+            _voltraAdvanceOnShow = sidC;
+        }
+        return;
+    }
+
+    // This set already has the trainer's reps: the trainer stayed loaded and
+    // recorded another set on it. That one goes to the next set (a
+    // suggestion to ✓), never over the set already done.
+    var extraFollows = voltraDoneHas(sidD);
+    if (missed > 0) voltraMissedNote(entry, missed, extraFollows);
+    if (extraFollows) { voltraExtraSet(entry, state.CompletedReps, state.WeightLb); return; }
+    voltraDoneAdd(sidD);
 
     var repsInput = entry.querySelector('input[name="reps"]');
     if (repsInput) repsInput.value = state.CompletedReps;
+    entry.dataset.voltraRepsN = String(state.CompletedReps);
+    voltraRememberCount(sidD, state.CompletedReps);
+    // The set was done at the weight on the trainer: if the row says
+    // otherwise (changed after Load), it's logged at the trainer's, and the
+    // row says so.
+    var wInC = entry.querySelector('input[name="weight"]');
+    var typedW = wInC ? wInC.value : '';
+    if (wInC && state.WeightLb && Number(typedW) !== Number(state.WeightLb)) {
+        wInC.value = String(state.WeightLb);
+        voltraStickyNote(entry, 'Logged at ' + state.WeightLb + ' lb, the weight on the trainer' +
+            (String(typedW).trim() ? ' (you\'d typed ' + typedW + ').' : '.'));
+    }
     entry.dataset.source = 'voltra';
     markDirty(entry);
     scheduleAutosave();
     voltraChip(entry);
 
     voltraAdvance(entry);
+}
+
+// Sets the trainer has already reported reps for (kept across reloads).
+function voltraDoneList() {
+    try { return JSON.parse(voltraLoad('pumpVoltraDone') || '[]') || []; } catch (_) { return []; }
+}
+function voltraDoneHas(id) { return !!id && voltraDoneList().indexOf(Number(id)) !== -1; }
+function voltraDoneAdd(id) {
+    if (!id) return;
+    var a = voltraDoneList();
+    if (a.indexOf(Number(id)) !== -1) return;
+    a.push(Number(id));
+    voltraStore('pumpVoltraDone', JSON.stringify(a.slice(-200)));
+}
+
+// voltraExtraSet puts reps the trainer recorded on an already-finished set
+// (it stayed loaded and Rob did another) into the next set of that exercise
+// as a suggestion to ✓ — a new one if there's none left — and says so.
+function voltraExtraSet(entry, reps, weight) {
+    var grp = entry.closest('.workout-entry-group');
+    if (!grp) return false;
+    // At the weight that was on the trainer (or the finished set's).
+    var w = String(weight || (_voltraState && _voltraState.WeightLb) || (entry.querySelector('input[name="weight"]') || {}).value || '');
+    var rows = Array.prototype.slice.call(grp.querySelectorAll('.workout-entry'));
+    // The next suggestion not already holding a set the trainer recorded.
+    var next = rows.slice(rows.indexOf(entry) + 1).find(function(r) {
+        return r.classList.contains('entry-uncommitted') && r.dataset.saving !== 'true' && r.dataset.voltraReps !== '1' &&
+            r.dataset.touched !== 'true' && !r.classList.contains('entry-save-failed');
+    });
+    if (!next && typeof addExercise === 'function') {
+        var nm = entry.querySelector('input[data-exname]') || entry.querySelector('input[name="name"]');
+        next = addExercise(nm ? nm.value : voltraEntryName(entry), w, String(reps),
+            entry.dataset.exerciseColor, true, undefined,
+            { target: String(entry.dataset.target || '').replace(/ · last [^·]*$/, ''), keepWeight: true, keepReps: true });
+    }
+    if (!next) return false;
+    var wi = next.querySelector('input[name="weight"]');
+    if (wi && w) wi.value = w;
+    var r = next.querySelector('input[name="reps"]');
+    if (r) r.value = String(reps);
+    next.dataset.touched = 'true';
+    // A set already done: ✓ logs it; Load isn't offered on it (it would arm
+    // a finished set).
+    next.dataset.voltraReps = '1';
+    next.dataset.voltraRepsN = String(reps);
+    next.dataset.source = 'voltra';
+    voltraPaint(next);
+    if (typeof persistUncommittedPrefills === 'function') persistUncommittedPrefills();
+    voltraStickyNote(next, 'The trainer recorded another set: ' + reps + ' reps at ' + w + ' lb. Tap ✓ to log it.');
+    if (typeof refreshIdleStatus === 'function') refreshIdleStatus();
+    return next;
+}
+
+// voltraGoneSet returns a removed set's record (its Undo still open, its
+// delete done or failing), or null.
+function voltraGoneSet(sid) {
+    if (!sid) return null;
+    if (typeof _pendingDelete === 'object' && _pendingDelete) {
+        var it = _pendingDelete.items.find(function(x) { return String(x.entry.dataset.setId) === String(sid); });
+        if (it) return (window._allSets || []).find(function(x) { return x.ID === sid; }) ||
+            { Name: (it.entry.querySelector('input[name="name"]') || {}).value, Weight: (it.entry.querySelector('input[name="weight"]') || {}).value, Date: it.date };
+    }
+    if (typeof _forgottenSets === 'object' && _forgottenSets[sid]) return _forgottenSets[sid];
+    return null;
+}
+// voltraRecordedForGone puts a set the trainer recorded on a removed set into
+// that exercise's group as a row to ✓ (a new group when there's none left).
+var _goneRows = {};
+function voltraRecordedForGone(gone, reps, weight) {
+    var shown = (document.getElementById('formDate') || {}).value || '';
+    if (gone.Date && gone.Date !== shown) {
+        // Its day isn't shown: kept, and put on that day when it is.
+        var pe = voltraPendingExtras();
+        pe.push({ gone: { ID: gone.ID, Name: gone.Name, Date: gone.Date, Weight: gone.Weight, WorkoutColor: gone.WorkoutColor }, reps: reps, weight: weight });
+        voltraSetPendingExtras(pe);
+        return;
+    }
+    var anchor = Array.prototype.find.call(document.querySelectorAll('#todayEx .workout-entry'), function(r) {
+        return ((r.querySelector('input[name="name"]') || {}).value || '') === gone.Name && r.closest('.workout-entry-group');
+    });
+    var got = anchor && voltraExtraSet(anchor, reps, weight);
+    if (got) { if (gone.ID) _goneRows[gone.ID] = got; return; }
+    if (typeof addExercise !== 'function') return;
+    var row = addExercise(gone.Name, String(weight || ''), String(reps), gone.WorkoutColor || '', true, undefined, { keepWeight: true, keepReps: true });
+    if (!row) return;
+    row.dataset.touched = 'true';
+    row.dataset.voltraReps = '1';
+    row.dataset.voltraRepsN = String(reps);
+    row.dataset.source = 'voltra';
+    voltraPaint(row);
+    if (typeof persistUncommittedPrefills === 'function') persistUncommittedPrefills();
+    voltraStickyNote(row, 'The trainer recorded another set: ' + reps + ' reps at ' + weight + ' lb. Tap ✓ to log it.');
+    if (gone.ID) _goneRows[gone.ID] = row;
+}
+
+// voltraMissedNote says that sets the trainer recorded didn't reach this
+// page (it only gets the latest), so Rob can add them.
+var _voltraMissed = {};
+function voltraMissedNote(entry, n, quiet) {
+    // (base: the group's logged sets once the reported one, and the extra
+    // set that follows it, are in; the note goes once n more are logged.)
+    if (entry.dataset.setId) _voltraMissed[entry.dataset.setId] = { n: n, base: voltraGroupLogged(entry) + (quiet ? 1 : 0) };
+    // (Quiet when another note follows at once: it's said with that one.)
+    if (quiet) _voltraSayFirst = (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page.';
+    voltraStickyNote(entry, (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page while it was away (only the latest did). Add ' + (n === 1 ? 'it' : 'them') + ' with + Add set.', quiet);
+}
+
+function voltraGroupLogged(entry) {
+    var g = entry.closest('.workout-entry-group');
+    return g ? g.querySelectorAll('.workout-entry[data-set-id]:not([data-set-id=""]):not(.entry-uncommitted)').length : 0;
+}
+// voltraMissedSettle drops a missed-set note once Rob has logged that many
+// more sets of the exercise.
+function voltraMissedSettle() {
+    Object.keys(_voltraMissed).forEach(function(id) {
+        var m = _voltraMissed[id], row = voltraEntryBySetId(Number(id));
+        if (!row || voltraGroupLogged(row) < m.base + m.n) return;
+        delete _voltraMissed[id];
+        var note = row.querySelector('.voltra-note');
+        if (note && /earlier sets? from the trainer/.test(note.textContent)) note.remove();
+    });
+}
+
+// Extra sets the trainer recorded while their day wasn't shown, applied
+// when it is: [{id, reps, weight}].
+function voltraPendingExtras() {
+    try { return JSON.parse(window.sessionStorage.getItem('pumpVoltraExtras') || '[]') || []; } catch (_) { return []; }
+}
+function voltraSetPendingExtras(a) {
+    try { if (a.length) window.sessionStorage.setItem('pumpVoltraExtras', JSON.stringify(a)); else window.sessionStorage.removeItem('pumpVoltraExtras'); } catch (_) {}
 }
 
 // voltraAdvance arms the next Voltra set after `entry` in DOM order, so the
@@ -230,6 +489,7 @@ function voltraChip(entry) {
         chip.className = 'voltra-updated-chip';
         chip.textContent = 'Updated by Voltra';
         chip.setAttribute('title', 'Reps filled in by the Voltra trainer');
+        // (Retitled below when Rob has changed the trainer's count.)
         var ctl = entry.querySelector('.voltra-ctl');
         var metaLine = entry.querySelector('.entry-meta');
         if (metaLine) metaLine.insertBefore(chip, metaLine.firstChild);
@@ -238,6 +498,69 @@ function voltraChip(entry) {
     } else if (!has && chip) {
         chip.remove();
     }
+    // Reps Rob changed from the trainer's count say so (the set stays
+    // trainer-sourced, so a later report never writes over his number).
+    if (chip) {
+        if (!entry.dataset.voltraRepsN && entry.dataset.setId) {
+            var known = voltraCounts()[entry.dataset.setId];
+            if (known != null) entry.dataset.voltraRepsN = String(known);
+        }
+        var n = entry.dataset.voltraRepsN, r = (entry.querySelector('input[name="reps"]') || {}).value || '';
+        var edited = n && r !== '' && String(r) !== String(n);
+        chip.textContent = edited ? 'Edited (trainer: ' + n + ')' : 'Updated by Voltra';
+        chip.setAttribute('title', edited ? 'You changed the reps the Voltra trainer recorded' : 'Reps filled in by the Voltra trainer');
+    }
+}
+
+// The trainer's own count per set id, kept on the device (so a corrected
+// set still reads "Edited (trainer: N)" after a reload).
+function voltraCounts() {
+    try { return JSON.parse(voltraLoad('pumpVoltraCounts') || '{}') || {}; } catch (_) { return {}; }
+}
+function voltraRememberCount(sid, n) {
+    if (!sid) return;
+    var m = voltraCounts();
+    m[String(sid)] = n;
+    var keys = Object.keys(m);
+    if (keys.length > 300) keys.slice(0, keys.length - 300).forEach(function(k) { delete m[k]; });
+    voltraStore('pumpVoltraCounts', JSON.stringify(m));
+}
+
+// voltraUnloadRemoved: the set the trainer is loaded on was deleted, so the
+// trainer is unloaded and disarmed (nothing on the page could do it after).
+function voltraUnloadRemoved(sid) {
+    if (!sid || !_voltraState || _voltraState.ArmedSetID !== Number(sid)) return;
+    // The disarm names the set, so if the next set was armed meanwhile the
+    // server leaves that one alone.
+    var disarm = function() {
+        return fetch('/api/voltra/disarm', { method: 'POST', headers: writeHeaders(), body: JSON.stringify({ SetID: Number(sid) }) })
+            .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); });
+    };
+    if (!_voltraState.Loaded && !_voltraState.WantLoad) { disarm().catch(function() {}); return; }
+    var say = function(msg) {
+        var live = document.getElementById('reorderStatus');
+        if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = msg; }); }
+    };
+    // A failed release is said in the page's error banner, whose Retry
+    // sends it again.
+    var release = function() {
+        fetch('/api/voltra/load', { method: 'POST', headers: writeHeaders(), body: JSON.stringify({ Load: false }) })
+            .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return disarm(); })
+            .then(function() { say('The trainer was loaded on that set: it has been unloaded.'); })
+            .catch(function() {
+                var b = document.getElementById('saveErrorBanner');
+                var msg = 'The trainer is still loaded on a deleted set: unloading it failed.';
+                if (b && typeof setRetryAction === 'function') {
+                    _pageFailLabel = 'Trainer not unloaded';
+                    b.querySelector('.save-error-text').textContent = msg + ' Retry, or Unload on the trainer.';
+                    b.hidden = false;
+                    setRetryAction(release);
+                    if (typeof syncBarSaveError === 'function') syncBarSaveError();
+                }
+                say(msg);
+            });
+    };
+    release();
 }
 
 function voltraWeight(entry) {
@@ -263,12 +586,24 @@ function voltraEnsurePersisted(entry) {
 }
 
 function voltraArm(entry) {
+    if (!voltraLiveDay()) return;
     var sid = voltraSetId(entry);
     if (!sid && typeof newSetProblem === 'function' && newSetProblem(entry)) {
         showEntryHint(entry, newSetProblem(entry)); focusMissingNumber(entry); return;
     }
+    // A slip-sized number on a new set is asked about here (Load logs it):
+    // the next Load with the same numbers goes ahead. Not a failed save.
+    if (!sid && typeof plausibilityProblem === 'function' && plausibilityProblem(entry) && entry._bigOk !== rowNums(entry)) {
+        entry._bigOk = rowNums(entry);
+        showEntryHint(entry, plausibilityProblem(entry) + ' Check it, then tap Load again.');
+        return;
+    }
     if (sid && typeof logEditProblem === 'function' && logEditProblem(entry)) {
         showEntryHint(entry, logEditProblem(entry)); focusMissingNumber(entry); return;
+    }
+    // A slip on a logged set isn't put on the trainer until it's kept.
+    if (sid && typeof plausibilityProblem === 'function' && plausibilityProblem(entry) && entry._bigOk !== rowNums(entry)) {
+        showEntryHint(entry, plausibilityProblem(entry) + ' Fix it first.'); return;
     }
     if (!sid) {
         // Uncommitted prefill Voltra row: no server set id yet. Arming it IS the
@@ -276,7 +611,16 @@ function voltraArm(entry) {
         // scaffold) and arm the freshly-created row. A commit already in flight
         // leaves the id unset this tick — fall back to the old "saving…" nudge,
         // and the next tap arms it.
+        var numsAtArm = typeof rowNums === 'function' ? rowNums(entry) : '';
         voltraEnsurePersisted(entry).then(function() {
+            // The day was redrawn while it saved: the set's result is shown on
+            // the current row; the trainer isn't touched from a stale one.
+            if (!entry.isConnected) return;
+            // Numbers changed while it saved: not armed with them unasked.
+            if (voltraSetId(entry) && typeof rowNums === 'function' && rowNums(entry) !== numsAtArm) {
+                voltraStickyNote(entry, 'Changed while saving, so the trainer wasn\'t set. Tap again to set it.');
+                return;
+            }
             if (voltraSetId(entry)) voltraArm(entry);
             else voltraFlash(entry, 'Saving…');
         });
@@ -309,6 +653,9 @@ function voltraWholePound(entry) {
     if (!wIn || !voltraFractional(wIn.value)) return false;
     var was = wIn.value;
     wIn.value = String(Math.round(Number(was)));
+    // Remembered briefly so a Load tap that caused this rounding (its blur
+    // fires change first) stops and says so instead of loading the new number.
+    entry._roundedAt = Date.now();
     voltraFlash(entry, 'Voltra uses whole pounds: ' + was + ' → ' + wIn.value + ' lb');
     voltraPaint(entry);
     return true;
@@ -322,6 +669,14 @@ function voltraFractional(v) {
 
 function voltraToggleLoad(entry) {
     if (entry._loadGuardUntil && Date.now() < entry._loadGuardUntil) return;
+    if (!voltraLiveDay()) {
+        // The day stopped being live (midnight passed): its Load controls go,
+        // and the row says why nothing happened.
+        voltraPaintAll();
+        if (typeof showEntryHint === 'function') showEntryHint(entry, 'The trainer is for today\'s workout: go to today to load it.');
+        if (typeof followCalendar === 'function') followCalendar();
+        return;
+    }
     // A take-back of this set is on its way: loading it now would race the
     // delete (and could delete a set that was then done).
     var sidNow = voltraSetId(entry);
@@ -355,6 +710,15 @@ function voltraToggleLoad(entry) {
     }
     var staleNote = entry.querySelector('.voltra-note');
     if (staleNote) staleNote.remove();
+    if (sidNow) { delete _voltraNotLoaded[String(sidNow)]; delete _voltraMissed[String(sidNow)]; }
+    // This tap's own blur just rounded a typed fraction: show the whole-pound
+    // number and let the next tap load it, rather than loading a weight Rob
+    // didn't type without asking.
+    if (entry._roundedAt && Date.now() - entry._roundedAt < 1000) {
+        entry._roundedAt = 0;
+        voltraFlash(entry, 'Voltra uses whole pounds: rounded to ' + voltraWeight(entry) + ' lb. Tap Load again to load it.');
+        return;
+    }
     // Never send a fractional weight: the motor would quietly round it and
     // the set would be logged at a load that was never lifted.
     if (voltraFractional(voltraWeight(entry))) {
@@ -367,11 +731,33 @@ function voltraToggleLoad(entry) {
     if (!sid && typeof newSetProblem === 'function' && newSetProblem(entry)) {
         showEntryHint(entry, newSetProblem(entry)); focusMissingNumber(entry); return;
     }
+    // A slip-sized number on a new set is asked about here (Load logs it):
+    // the next Load with the same numbers goes ahead. Not a failed save.
+    if (!sid && typeof plausibilityProblem === 'function' && plausibilityProblem(entry) && entry._bigOk !== rowNums(entry)) {
+        entry._bigOk = rowNums(entry);
+        showEntryHint(entry, plausibilityProblem(entry) + ' Check it, then tap Load again.');
+        return;
+    }
     if (!sid) {
         // Same as voltraArm: an uncommitted prefill Voltra row is persisted on
         // first LOAD (a strong statement of intent to perform the set), then this
         // runs again with the new id. In-flight commit → "saving…"; next tap works.
+        var numsAtTap = typeof rowNums === 'function' ? rowNums(entry) : '';
+        entry.dataset.loadIntent = '1';
         voltraEnsurePersisted(entry).then(function() {
+            // Redrawn while it saved (a day change and back): the save's
+            // result lands on the current row, and the trainer is left alone
+            // rather than loaded for a row that's no longer on screen.
+            if (!entry.isConnected) return;
+            // The numbers changed while it saved (a new weight, rounded or
+            // blanked): the set is logged, but the trainer isn't loaded with
+            // a weight that wasn't tapped. Load again loads it.
+            if (voltraSetId(entry) && typeof rowNums === 'function' && rowNums(entry) !== numsAtTap) {
+                voltraStickyNote(entry, voltraWeight(entry) === ''
+                    ? 'Changed while saving, so the trainer wasn\'t loaded. Enter the weight, then tap Load.'
+                    : 'Changed while saving, so the trainer wasn\'t loaded. Tap Load to put ' + voltraWeight(entry) + ' lb on it.');
+                return;
+            }
             if (voltraSetId(entry)) {
                 voltraSetPending(voltraSetId(entry), true, entry);
                 // Logging moved focus on to the next set's ✓; while this set
@@ -408,12 +794,17 @@ function voltraToggleLoad(entry) {
     if (wantLoad && typeof logEditProblem === 'function' && logEditProblem(entry)) {
         showEntryHint(entry, logEditProblem(entry)); focusMissingNumber(entry); return;
     }
+    if (wantLoad && typeof plausibilityProblem === 'function' && plausibilityProblem(entry) && entry._bigOk !== rowNums(entry)) {
+        showEntryHint(entry, plausibilityProblem(entry) + ' Fix it first.'); return;
+    }
 
     // Loading a set that isn't current arms it first — pressing LOAD is a
     // clear statement of which set you are about to do. The arm must succeed
     // before we load: a failed arm that still proceeded would tell the motor
     // to engage at a weight PUMP never attributed to a set.
-    var pre = (_voltraState.ArmedSetID === sid)
+    // (Also when this set is armed but the trainer holds another weight —
+    // the row was changed since: Load puts the row's weight on it.)
+    var pre = (_voltraState.ArmedSetID === sid && !(wantLoad && _voltraState.WeightLb && Number(_voltraState.WeightLb) !== Number(voltraWeight(entry))))
         ? Promise.resolve()
         : fetch('/api/voltra/arm', {
               method: 'POST', headers: writeHeaders(),
@@ -677,6 +1068,86 @@ function voltraFailureWhy(e, wantLoad) {
     return what + ': ' + msg.replace(/\bLOAD\b/g, 'Load') + '. Retry when ready.';
 }
 
+// voltraStickyNote is a plain note on the row that stays until Load is
+// tapped again (voltraToggleLoad clears it) or the row is edited, and is
+// announced once.
+function voltraStickyNote(entry, msg, quiet) {
+    var old = entry.querySelector('.voltra-note');
+    if (old) old.remove();
+    var note = document.createElement('div');
+    note.className = 'voltra-note small text-body-secondary';
+    note.textContent = msg;
+    (entry.querySelector('.entry-body') || entry).appendChild(note);
+    var drop = function() {
+        if (note.parentNode) note.remove();
+        entry.removeEventListener('input', drop);
+        if (entry.dataset.setId) { delete _voltraNotLoaded[entry.dataset.setId]; delete _voltraMissed[entry.dataset.setId]; }
+    };
+    entry.addEventListener('input', drop);
+    if (quiet) return;
+    // A message held back to be said together with this one goes first.
+    var say = _voltraSayFirst ? _voltraSayFirst + ' ' + msg : msg;
+    _voltraSayFirst = '';
+    var live = document.getElementById('reorderStatus');
+    if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = say; }); }
+}
+var _voltraSayFirst = '';
+
+// Sets a Load logged without loading the trainer (its row was redrawn while
+// it saved), by set id: the row keeps saying so across redraws until Load is
+// tapped on it or it's edited.
+var _voltraNotLoaded = {};
+function voltraNoteNotLoaded(id) {
+    _voltraNotLoaded[String(id)] = true;
+    voltraApplyNotLoaded(false);
+}
+var _voltraAdvanceOnShow = 0;
+function voltraApplyNotLoaded(quiet) {
+    // Missed-set notes stay on their set across redraws (until the sets
+    // are logged).
+    voltraMissedSettle();
+    Object.keys(_voltraMissed).forEach(function(id) {
+        var mr = voltraEntryBySetId(Number(id));
+        if (mr && !mr.querySelector('.voltra-note')) {
+            var n = _voltraMissed[id].n;
+            voltraStickyNote(mr, (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page while it was away (only the latest did). Add ' + (n === 1 ? 'it' : 'them') + ' with + Add set.', true);
+        }
+    });
+    // Extra sets recorded while this day wasn't shown.
+    var pe = voltraPendingExtras();
+    if (pe.length) {
+        var keep = [];
+        pe.forEach(function(x) {
+            if (x.gone) {
+                var shownG = (document.getElementById('formDate') || {}).value || '';
+                if (shownG === x.gone.Date && document.querySelector('#todayEx .workout-entry')) voltraRecordedForGone(x.gone, x.reps, x.weight);
+                else keep.push(x);
+                return;
+            }
+            // (Kept until its row is drawn and grouped.)
+            var row = voltraEntryBySetId(x.id);
+            if (!(row && voltraExtraSet(row, x.reps, x.weight))) keep.push(x);
+        });
+        voltraSetPendingExtras(keep);
+    }
+    // A set the trainer finished while its day wasn't shown: move on from it
+    // now that its row is back.
+    if (_voltraAdvanceOnShow) {
+        var doneRow = voltraEntryBySetId(_voltraAdvanceOnShow);
+        if (doneRow) { _voltraAdvanceOnShow = 0; voltraChip(doneRow); voltraAdvance(doneRow); }
+    }
+    Object.keys(_voltraNotLoaded).forEach(function(id) {
+        // Gone (deleted) sets are forgotten; one whose delete failed says
+        // that instead.
+        if (typeof _failedDeletes === 'object' && _failedDeletes[id]) return;
+        if (!(window._allSets || []).some(function(x) { return String(x.ID) === id; })) { delete _voltraNotLoaded[id]; return; }
+        var row = typeof rowBySetId === 'function' ? rowBySetId(id) : null;
+        if (!row || row.querySelector('.voltra-note')) return;
+        var w = (row.querySelector('input[name="weight"]') || {}).value || '';
+        voltraStickyNote(row, 'Logged, but the trainer wasn\'t loaded. Tap Load to put ' + w + ' lb on it.', quiet);
+    });
+}
+
 function voltraMarkFailed(entry, text, retry, undoable) {
     // An older "Load cancelled" note would contradict this message.
     var oldNote = entry.querySelector('.voltra-note');
@@ -784,6 +1255,9 @@ function voltraPaint(entry) {
     var loaded = armed && !!_voltraState.Loaded;
     // Requested but not (yet) confirmed — the mid-flight and the failing cases.
     var pending = armed && !loaded && !!_voltraState.WantLoad;
+    // A set the trainer already finished, now unloaded: it's done, not the
+    // one to load next (that's the next set's Load).
+    if (armed && !loaded && !pending && voltraDoneHas(sid)) armed = false;
 
     // The armed-but-not-yet-loaded set is the one you are on now ("current"):
     // highlighted green so it reads as the active set after an auto-advance.
@@ -796,6 +1270,15 @@ function voltraPaint(entry) {
     var btn = entry.querySelector('.voltra-load-btn');
     var status = entry.querySelector('.voltra-status');
     if (!btn || !status) return;
+    // Another day: no trainer controls (✓ and edits still work).
+    var live = voltraLiveDay() && !(entry.dataset.voltraReps === '1' && entry.classList.contains('entry-uncommitted'));
+    var ctl = btn.closest('.voltra-ctl');
+    if (ctl) ctl.hidden = !live;
+    if (!live) {
+        entry.classList.remove('voltra-current', 'voltra-loaded');
+        status.textContent = '';
+        return;
+    }
 
     // Whenever a load is requested the button cancels it — labelled UNLOAD once
     // the motor confirms, CANCEL while it is still pending or failing. Only
@@ -832,7 +1315,12 @@ function voltraPaint(entry) {
     if (entry.classList.contains('entry-delete-failed')) { status.textContent = ''; status.title = ''; return; }
     status.title = '';
     status.classList.remove('is-slow');
-    if (loaded) {
+    var trW = _voltraState && _voltraState.WeightLb;
+    var rowW = (entry.querySelector('input[name="weight"]') || {}).value || '';
+    if (loaded && trW && rowW !== '' && Number(rowW) !== Number(trW)) {
+        // Changed after Load: the trainer still holds the old weight.
+        status.textContent = 'Trainer is at ' + trW + ' lb, not ' + rowW + '. Unload, then Load ' + rowW + ' to change it.';
+    } else if (loaded) {
         status.textContent = 'Loaded: recording';
     } else if (pending && _voltraState.Error) {
         if (voltraActionable(_voltraState.Error)) {
@@ -869,6 +1357,7 @@ function voltraPaintAll() {
         voltraChip(entry);
         voltraPaint(entry);
     });
+    if (voltraPendingExtras().length) voltraApplyNotLoaded(true);
 }
 
 function voltraApply(state) {
@@ -899,10 +1388,13 @@ function voltraInit() {
     fetch('/api/voltra/state').then(function(r) { return r.json(); })
         .then(voltraApply).catch(function() {});
 
-    var es = new EventSource('/api/voltra/stream');
-    es.addEventListener('state', function(ev) {
-        try { voltraApply(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
+    // Kept open across PUMP restarts (keepOpen); after a reconnect the state
+    // is read again (the stream re-sends it too).
+    return keepOpen('/api/voltra/stream', function(es) {
+        es.addEventListener('state', function(ev) {
+            try { voltraApply(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
+        });
+    }, function() {
+        fetch('/api/voltra/state').then(function(r) { return r.json(); }).then(voltraApply).catch(function() {});
     });
-    es.onerror = function() {}; // EventSource reconnects on its own
-    return es;
 }

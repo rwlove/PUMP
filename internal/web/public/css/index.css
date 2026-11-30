@@ -800,6 +800,7 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   line-height: 1.6;
   font-size: 0.85rem;
   color: var(--bs-secondary-color);
+  display: flow-root;
 }
 .prefill-hint[hidden] { display: none; }
 .prefill-hint-close {
@@ -1133,7 +1134,10 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
 }
 
 .entry-note-clear {
-  padding: 0 4px;
+  /* At least 24×24 to tap (WCAG 2.5.8). */
+  padding: 6px 8px;
+  min-width: 24px;
+  min-height: 24px;
   border-radius: 0;
   line-height: 1;
 }
@@ -1269,6 +1273,10 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
    difference survives colour-blindness, glare and a phone at arm's length,
    because it is a difference in *substance* rather than colour.               */
 
+.voltra-ctl[hidden] { display: none; }
+/* Menu section headings (e.g. "Upcoming sessions") at body-secondary
+   contrast: Cosmo's #868e96 is 3.3:1 on white. */
+.dropdown-header { color: var(--bs-secondary-color); }
 .voltra-ctl {
   display: inline-flex;
   align-items: center;
@@ -1417,20 +1425,25 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
    dictate mic (only shown on the latest logged set) stays off them unless
    the row is being edited. */
 @media (max-width: 575.98px) {
-  .workout-entry.voltra-set:not(:focus-within) .entry-mic-btn:not(.recording) { display: none; }
+  /* (Hidden but holding its place: shown on focus, it would grow the row
+     and move Unload/Load out from under a finger mid-tap.) */
+  .workout-entry.voltra-set:not(:focus-within) .entry-mic-btn:not(.recording) { visibility: hidden; }
   /* The sticky bar already says "Not saved"; the header word would push
      "Add exercise" onto its own line. Row alerts still announce failures. */
   body:has(#barSaveError:not([hidden])) #saveStatus.error { display: none; }
 }
 
-/* Narrow phones (under 375px): a Voltra row has × , set number, two numbers,
+/* Narrow phones (under 390px): a Voltra row has × , set number, two numbers,
    Load and ✓; trimmed spacing keeps it on one line like other rows instead of
    wrapping Load and ✓ underneath. Number fields still grow with text size. */
-@media (max-width: 374.98px) {
+@media (max-width: 389.98px) {
   .workout-entry-group .entry-controls { column-gap: 4px; }
   .workout-entry-group .entry-body { column-gap: 4px; }
   .workout-entry-group .entry-num { width: max(54px, calc(2.3em + 6px)); }
-  .workout-entry-group .voltra-load-btn { padding: 0 5px; font-size: 0.8rem; }
+  /* The weight takes "112.5" / "256.4" whole; reps stay compact. */
+  /* (Same width as before, with less padding: the row stays on one line.) */
+  .workout-entry-group .entry-num[name="weight"] { width: max(54px, calc(2.5em + 4px)); padding-left: 2px; padding-right: 2px; }
+  .workout-entry-group .voltra-load-btn { padding: 0 4px; font-size: 0.8rem; }
   .workout-entry-group .entry-confirm-btn { margin-left: 2px; }
 }
 
@@ -1498,4 +1511,36 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   background: transparent;
   border-color: var(--pump-ok-ink);
   color: var(--pump-ok-ink);
+}
+
+/* "Added" beside a list item just tapped: the new row is in the log, often
+   off screen on a phone. */
+.ex-added {
+  flex: none;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--bs-success-text-emphasis);
+  white-space: nowrap;
+  margin-left: 0.25rem;
+}
+.ex-added .bi { margin-right: 2px; }
+/* A narrow phone keeps the exercise name whole: the tick alone (the add is
+   also announced). */
+@media (max-width: 400px) { .ex-added-txt { display: none; } }
+/* A ✓ still saving: busy, not the untouched "next" suggestion. */
+.workout-entry[data-saving="true"] .entry-confirm-btn { opacity: 0.55; pointer-events: none; }
+.workout-entry[data-saving="true"] .entry-confirm-btn::after {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-left: 4px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mic-spin 0.8s linear infinite;
+  vertical-align: -0.1em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .workout-entry[data-saving="true"] .entry-confirm-btn::after { animation: none; }
 }

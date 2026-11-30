@@ -80,13 +80,13 @@
       <div class="modal-body">
         <form action="/feedback/" method="post" class="d-flex flex-column gap-3" id="feedbackForm">
           <div>
-            <label class="form-label small text-body-secondary mb-1" for="feedbackRpe">Today's session RPE (6–10)</label>
+            <label class="form-label small text-body-secondary mb-1" for="feedbackRpe" id="feedbackRpeLabel">Today's session RPE (6–10)</label>
             <input name="rpe" id="feedbackRpe" type="number" step="0.5" min="6" max="10" class="form-control rounded-3"
               placeholder="How hard? Leave blank to skip">
             <input name="rpe_date" type="hidden" id="feedbackRpeDate">
           </div>
           <div>
-            <label class="form-label small text-body-secondary mb-1" for="feedbackSoreness">Yesterday's soreness / irritation (0–3)</label>
+            <label class="form-label small text-body-secondary mb-1" for="feedbackSoreness" id="feedbackSoreLabel">Yesterday's soreness / irritation (0–3)</label>
             <input name="soreness" id="feedbackSoreness" type="number" step="1" min="0" max="3" class="form-control rounded-3"
               placeholder="0 none to 3 marked. Leave blank to skip">
             <input name="soreness_date" type="hidden" id="feedbackSoreDate">
@@ -275,7 +275,7 @@
             <div class="exercise-item" data-name="{{ .Name }}" data-group="{{ .Group }}" style="display:none;">
               <div class="ex-color-dot" style="background-color:{{ .Color }};" aria-hidden="true"></div>
               <button type="button" class="ex-name-btn"
-                onclick='addExercise("{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}", true)'
+                onclick='pickExercise(this, "{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}")'
                 title="Add {{ .Name }} to today">{{ .Name }}</button>
               <div class="ex-icon-group">
                 <button type="button" class="ex-icon-btn" title="Details" aria-label="Details for {{ .Name }}"
@@ -283,7 +283,7 @@
                   <i class="bi bi-info-circle" aria-hidden="true"></i>
                 </button>
                 <button type="button" class="ex-icon-btn ex-plus-btn"
-                  onclick='addExercise("{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}", true)'
+                  onclick='pickExercise(this, "{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}")'
                   title="Add" aria-label="Add {{ .Name }} to today">
                   <i class="bi bi-plus-lg" aria-hidden="true"></i>
                 </button>
@@ -404,6 +404,13 @@
         keepReps: it.TargetReps > 0,
       }); // one set per routine item
     });
+    // Say it was added, and bring its first set into view (as Start plan does).
+    var n = (r.Items || []).length;
+    var liveR = document.getElementById('reorderStatus');
+    if (liveR) { liveR.textContent = ''; requestAnimationFrame(function() { liveR.textContent = 'Added ' + r.Name + ': ' + n + (n === 1 ? ' set.' : ' sets.'); }); }
+    var rows = document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted');
+    var firstNew = rows.length >= n ? rows[rows.length - n] : null;
+    if (firstNew) firstNew.scrollIntoView({ block: 'center', behavior: 'instant' });
   }
   // ── Training queue ───────────────────────────────────────────────────────
   // The "Start plan" button loads the cursor (next-up) session; the split
@@ -475,6 +482,9 @@
     var id = s.ID;
     markScaffolded('session', id);
     window._activeSessionID = id;
+    // The session picked for this day is kept for it: a reload or a day
+    // round-trip comes back to it, not to the plan's next-up session.
+    try { window.sessionStorage.setItem('pumpPickedSession:' + ((document.getElementById('formDate') || {}).value || ''), String(id)); } catch (_) {}
     s.Items.forEach(function(it) {
       var ex = (window._allExs || []).find(function(e) { return e.ID === it.ExerciseID; });
       var weight = (it.TargetWeight && Number(it.TargetWeight) > 0) ? it.TargetWeight : (ex ? ex.Weight : 0);
@@ -506,6 +516,11 @@
   }
   function markCompleteQueue() {
     if (!window._queue || !window._activeSessionID) return;
+    // Only a day whose Mark complete is offered: not a future day, not one
+    // already completed (its button is hidden or gone).
+    var mcBtn0 = document.getElementById('markCompleteBtn');
+    var shown0 = (document.getElementById('formDate') || {}).value || '';
+    if (!mcBtn0 || mcBtn0.hidden || (shown0 && shown0 > localDateStr(new Date())) || (shown0 && completionForDate(shown0))) return;
     // Edited suggestions with a blank or invalid number can't be logged as
     // shown: ask for the number first instead of completing without them.
     var needNum = Array.prototype.filter.call(
@@ -542,7 +557,8 @@
     // is completed (otherwise the numbers you typed would be lost); say so.
     var edited = Array.prototype.filter.call(
       document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-touched="true"]'),
-      function(e) { return !e.dataset.setId; });
+      // (A failed one is counted as failed, below, not as "will be logged".)
+      function(e) { return !e.dataset.setId && !e.classList.contains('entry-save-failed'); });
     var editedTxt = edited.map(function(e) {
       var n = (e.querySelector('.entry-name') || {}).textContent || 'set';
       var w = (e.querySelector('input[name="weight"]') || {}).value, r = (e.querySelector('input[name="reps"]') || {}).value;
@@ -551,26 +567,38 @@
     var label = (cur && cur.Label) || 'this session';
     // Untouched suggestions are simply not logged; say how many, since
     // finishing early (training by feel) is normal but should be a choice.
-    var dropped = document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-touched="true"]):not(.entry-save-failed)').length + takingBack;
+    var dropped = document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-touched="true"]):not(.entry-save-failed):not([data-saving="true"])').length + takingBack;
+    // A ✓ still saving isn't left off: completing waits for it.
+    var savingNow = document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-saving="true"]').length;
     var mcDate = (document.getElementById('formDate') || {}).value || window.today;
     var mcSession = window._activeSessionID;
     // Sets you removed whose delete didn't go through (not Voltra take-backs):
     // they're still logged on this day; Mark complete retries them first.
     var failedDels = (typeof _failedDeletes === 'object')
       ? Object.keys(_failedDeletes).filter(function(id) { var f = _failedDeletes[id]; return f.kind !== 'load' && (f.day || mcDate) === mcDate; }).length : 0;
+    // The sets the dialog reports as failed: only these are left off on OK
+    // (one that fails while it's open wasn't described, so it still stops).
+    var failedAtOpen = Array.prototype.slice.call(document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted.entry-save-failed'));
+    // The trainer still holding a load at the end of the workout.
+    var trainerHeld = typeof _voltraState === 'object' && _voltraState && _voltraState.ArmedSetID &&
+      (_voltraState.Loaded || _voltraState.WantLoad) && (typeof voltraLiveDay !== 'function' || voltraLiveDay());
     pumpConfirm({
       title: 'Mark ' + label + ' complete?',
       // One line per fact, no double counting: failed saves are part of
       // what gets left off.
-      body: (edited.length ? (edited.length === 1 ? 'Your edited suggestion will be logged: ' : edited.length + ' edited suggestions will be logged: ') +
+      body: (edited.length ? (edited.every(function(e) { return e.dataset.voltraReps === '1'; })
+                ? (edited.length === 1 ? 'The set the trainer recorded will be logged: ' : 'The ' + edited.length + ' sets the trainer recorded will be logged: ')
+                : (edited.length === 1 ? 'Your edited suggestion will be logged: ' : edited.length + ' edited suggestions will be logged: ')) +
                 editedTxt.join('; ') + '. Cancel to change or remove ' + (edited.length === 1 ? 'it' : 'them') + ' first.\n' : '') +
-        ((dropped + failedRows) ? (dropped + failedRows) + ((dropped + failedRows) === 1 ? ' planned set isn\'t' : ' planned sets aren\'t') +
-                ' logged and will be left off' + (failedRows ? ' (' + failedRows + ' failed to save; Cancel to retry first)' : '') + '.\n'
+        ((dropped + failedRows) ? leftOffText(dropped + failedRows) +
+                ' will be left off' + (failedRows ? ' (' + failedRows + ' failed to save; Cancel to retry first)' : '') + '.\n'
               : (!logged && !edited.length ? 'No sets are logged for this day yet.\n' : '')) +
         (failedEdits.length ? (failedEdits.length === 1 ? '1 change to a logged set isn\'t saved; completing keeps it as ' : failedEdits.length + ' changes to logged sets aren\'t saved; completing keeps them as ') +
                 editsTxt.join('; ') + ' (Cancel to retry first).\n' : '') +
+        (savingNow ? (savingNow === 1 ? '1 set is still saving; completing waits for it.\n' : savingNow + ' sets are still saving; completing waits for them.\n') : '') +
         (failedDels ? (failedDels === 1 ? '1 set you removed is still logged' : failedDels + ' sets you removed are still logged') +
                 '; completing tries removing ' + (failedDels === 1 ? 'it' : 'them') + ' again first.\n' : '') +
+        (trainerHeld ? 'The trainer is still loaded; completing unloads it.\n' : '') +
         (next ? 'The plan moves on to ' + next + '. ' : '') + 'This can\'t be undone from the page.',
       ok: failedRows ? 'Complete without the ' + (failedRows === 1 ? 'unsaved set' : failedRows + ' unsaved sets')
         : failedEdits.length ? 'Complete without the ' + (failedEdits.length === 1 ? 'change' : 'changes')
@@ -583,7 +611,17 @@
       // to another day, what the dialog described isn't on screen, so stop.
       // (The page can't change day under the open dialog: the calendar
       // follow and the date controls wait for it to close.)
-      if (ok) doMarkComplete(mcDate, mcSession);
+      if (!ok) return;
+      // "Complete without the unsaved set": the sets that failed are left
+      // off as chosen, not sent again by the flush or stopped on.
+      failedAtOpen.forEach(function(e) { if (e.isConnected && e.classList.contains('entry-save-failed')) e.dataset.leaveOff = '1'; });
+      // The workout's done: the trainer lets go.
+      if (trainerHeld) {
+        fetch('/api/voltra/load', { method: 'POST', headers: writeHeaders(), body: JSON.stringify({ Load: false }) })
+          .then(function() { return fetch('/api/voltra/disarm', { method: 'POST', headers: writeHeaders() }); })
+          .catch(function() {});
+      }
+      doMarkComplete(mcDate, mcSession);
     });
   }
   // doMarkComplete completes `date` for `sessionID`. Both are fixed when Mark
@@ -593,8 +631,15 @@
     // Busy until the reload (or the failure): the button can't be pressed
     // twice and the header says what's happening.
     var mcb = document.getElementById('markCompleteBtn');
+    // Focus would fall to the page when the button is disabled: it waits on
+    // the log's title (the stop moves it on to Retry).
+    if (mcb && (document.activeElement === mcb || document.activeElement === document.body)) {
+      var lt = document.getElementById('workoutLogTitle');
+      if (lt) { lt.setAttribute('tabindex', '-1'); lt.focus({ preventScroll: true }); }
+    }
     if (mcb) { mcb.disabled = true; mcb.textContent = 'Completing…'; }
     saveStatus('saving', 'Completing…');
+    window._completing = true;
     if (!date) {
       var dateEl = document.getElementById('formDate');
       date = (dateEl && dateEl.value) ? dateEl.value : (window.today || '');
@@ -616,12 +661,29 @@
     // past it. Retry completes the day once it's in.
     // stopped puts the button back and says why the day wasn't completed,
     // with Retry: never left on "Completing…".
-    var stopped = function(why, err) {
+    // viaDialog: stopped over the day's sets (one didn't save, needs a number,
+    // or is still saving), so Retry asks again (the dialog lists them and
+    // offers completing without) rather than completing past them unasked.
+    var stopped = function(why, err, viaDialog) {
+      window._completing = false;
       if (mcb) { mcb.disabled = false; mcb.textContent = 'Mark complete → ' + (mcb.getAttribute('data-next') || ''); }
       saveStatus('error', 'Plan didn\'t advance', err);
       var t = document.querySelector('#saveErrorBanner .save-error-text');
-      if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete and the plan didn\'t advance. ' + why + ' Your logged sets are saved.';
-      setRetryAction(function() { doMarkComplete(date, sessionID); });
+      // (Only claimed when the day being completed has logged sets.)
+      var shownS = (document.getElementById('formDate') || {}).value || '';
+      var nLogged = shownS === date
+        ? document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length
+        : (window._allSets || []).filter(function(x) { return x.Date === date; }).length;
+      if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete and the plan didn\'t advance. ' + why + (nLogged ? ' Your logged sets are saved.' : '');
+      // A Retry asks again about that day: from another day it goes back to
+      // it first, so it never completes the day that happens to be shown.
+      setRetryAction(viaDialog ? function() { retryCompleteOn(date); } : function() { doMarkComplete(date, sessionID); });
+      // The disabled button had focus (it fell to the page): it goes to Retry.
+      var ae = document.activeElement;
+      if (!ae || ae === document.body || ae === mcb || (ae && ae.id === 'workoutLogTitle')) {
+        var rb = document.querySelector('#saveErrorBanner .entry-error-retry');
+        if (rb && !document.getElementById('saveErrorBanner').hidden) rb.focus({ preventScroll: false });
+      }
     };
     var advance = function() {
       // Name the real cause (the server's status, or no connection), and say
@@ -630,7 +692,13 @@
         stopped(saveFailureWhy(err).replace(/saving it/, 'marking the day complete'), err);
       };
       fetch('/plan/advance/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
-        .then(function(r) { if (r.ok) location.reload(); else failed(new Error('HTTP ' + r.status)); }, failed);
+        .then(function(r) {
+          if (!r.ok) { failed(new Error('HTTP ' + r.status)); return; }
+          // Completed: the reload mustn't stop to ask about leaving (Stay
+          // would strand the page on "Completing…").
+          window._dayAdvanced = true;
+          location.reload();
+        }, failed);
     };
     // Deletes still pending from earlier get one more try first (they are
     // also kept across the reload, so nothing is lost if this one fails).
@@ -642,28 +710,124 @@
     // Never advance past an edited suggestion that wasn't logged (a blank
     // number it stopped to ask for): stop there instead.
     var guarded = function() {
+      // A save that still hasn't answered: stop rather than wait forever, or
+      // complete the day over a set whose fate isn't known.
+      var still = (typeof _createsInFlight === 'object') ? Object.keys(_createsInFlight) : [];
+      if (still.length) {
+        var whyS = still.length === 1 ? '1 set is still saving; try again once it has saved.' : still.length + ' sets are still saving; try again once they have saved.';
+        stopped(whyS, null, true);
+        var liveS = document.getElementById('reorderStatus');
+        if (liveS) { liveS.textContent = ''; requestAnimationFrame(function() { liveS.textContent = whyS; }); }
+        // When they answer, the banner says how they went (it would
+        // otherwise go on saying "still saving").
+        var shownText = document.querySelector('#saveErrorBanner .save-error-text');
+        var stopText = shownText ? shownText.textContent : '';
+        Promise.all(still.map(function(k) { return Promise.resolve(_createsInFlight[k]).catch(function() {}); })).then(function() {
+          var tt = document.querySelector('#saveErrorBanner .save-error-text');
+          var bn = document.getElementById('saveErrorBanner');
+          if (!tt || !bn || bn.hidden || tt.textContent !== stopText) return;
+          var shownF = (document.getElementById('formDate') || {}).value || '';
+          var bad = shownF === date
+            ? Array.prototype.filter.call(document.querySelectorAll('#todayEx .workout-entry.entry-save-failed'),
+                function(e) { return e.dataset.pid && still.indexOf(e.dataset.pid) !== -1; }).length
+            : readStoredPrefills(date).filter(function(p) { return p.failed && p.pid && still.indexOf(p.pid) !== -1; }).length;
+          var whyN = bad ? (bad === 1 ? '1 set didn\'t save; retry it, then mark complete.' : bad + ' sets didn\'t save; retry them, then mark complete.')
+                         : (still.length === 1 ? 'That set has saved now; Retry to mark the day complete.' : 'Those sets have saved now; Retry to mark the day complete.');
+          stopped(whyN, null, true);
+          var liveN = document.getElementById('reorderStatus');
+          if (liveN) { liveN.textContent = ''; requestAnimationFrame(function() { liveN.textContent = whyN; }); }
+        });
+        return;
+      }
       var touched = Array.prototype.filter.call(
         document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-touched="true"]'),
         function(e) { return !e.dataset.setId; });
-      var left = touched.filter(function(e) { return newSetProblem(e); });
-      var unsaved = touched.filter(function(e) { return !newSetProblem(e) && e.classList.contains('entry-save-failed'); });
+      var left = touched.filter(function(e) { return newSetProblem(e) || e._bigAsk; });
+      // An edited set that didn't save, or a ✓ that was still saving when
+      // this was confirmed and has since failed (the dialog couldn't say so).
+      var unsaved = Array.prototype.filter.call(
+        document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted.entry-save-failed'),
+        function(e) {
+          // (Failures the dialog described were marked left off when Rob
+          // chose to complete without them; any other one stops it.)
+          return !e.dataset.setId && !newSetProblem(e) && e.dataset.leaveOff !== '1';
+        });
+      // Another day is shown by now: the day being completed is read from
+      // its kept suggestions instead.
+      var shownNow = (document.getElementById('formDate') || {}).value || '';
+      if (shownNow !== date && typeof readStoredPrefills === 'function') {
+        var awayBad = readStoredPrefills(date).filter(function(p) { return p.failed && (p.touched || (p.pid && waited.indexOf(p.pid) !== -1)); }).length;
+        if (awayBad) {
+          stopped(awayBad === 1 ? '1 set didn\'t save; retry it on ' + fmtDate(date) + ', then mark complete.' : awayBad + ' sets didn\'t save; retry them on ' + fmtDate(date) + ', then mark complete.', null, true);
+          return;
+        }
+      }
       if (!left.length && !unsaved.length) { advance(); return; }
       var n = left.length || unsaved.length;
       var why = left.length
-        ? (n === 1 ? '1 edited set needs a number.' : n + ' edited sets need a number.')
-        : (n === 1 ? '1 edited set didn\'t save; retry it, then mark complete.' : n + ' edited sets didn\'t save; retry them, then mark complete.');
-      stopped(why);
+        ? (n === 1 ? '1 edited set needs a number or a check.' : n + ' edited sets need a number or a check.')
+        : (n === 1 ? '1 set didn\'t save; retry it, then mark complete.' : n + ' sets didn\'t save; retry them, then mark complete.');
+      stopped(why, null, true);
       var live = document.getElementById('reorderStatus');
       if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = why; }); }
       if (left.length) {
-        left.forEach(function(e) { showEntryHint(e, newSetProblem(e)); });
+        left.forEach(function(e) { showEntryHint(e, newSetProblem(e) || (plausibilityProblem(e) + ' Check it, then tap ✓ to log it.')); });
         focusMissingNumber(left[0]);
       } else {
         var r = unsaved[0].querySelector('.entry-error-retry');
         if (r) { r.focus({ preventScroll: true }); r.scrollIntoView({ block: 'center' }); }
       }
     };
-    Promise.all([retryDeletes, flush]).then(guarded, guarded);
+    // A ✓ (or Load) still saving is waited for: the day isn't completed
+    // over a set whose save hasn't answered (it reloads the page).
+    // Waits (up to 15 s) for every one, including a ✓ tapped meanwhile.
+    var waited = [];
+    var waitCreates = function(deadline) {
+      var pending = (typeof _createsInFlight === 'object') ? Object.keys(_createsInFlight) : [];
+      pending.forEach(function(k) { if (waited.indexOf(k) === -1) waited.push(k); });
+      var left = deadline - Date.now();
+      if (!pending.length || left <= 0) return Promise.resolve();
+      return Promise.race([
+        Promise.all(pending.map(function(k) { return Promise.resolve(_createsInFlight[k]).catch(function() {}); })),
+        new Promise(function(r) { setTimeout(r, left); }),
+      ]).then(function() { return waitCreates(deadline); });
+    };
+    // One 15 s budget from the press, covering the flush and delete retries
+    // too (a flush's own create, still out at the cap, is "still saving").
+    var deadline = Date.now() + 15000;
+    var cap = new Promise(function(r) { setTimeout(r, 15000); });
+    Promise.race([Promise.all([retryDeletes, flush]).catch(function() {}), cap])
+      .then(function() { return waitCreates(deadline); })
+      .then(guarded, guarded);
+  }
+  // focusLogTitleSoon: after a menu action the menu closes and focus would
+  // fall to the page; it lands on the log's title, as Start plan's does.
+  function focusLogTitleSoon() {
+    setTimeout(function() {
+      var ae = document.activeElement;
+      if (ae && ae !== document.body && !ae.closest('.dropdown-menu')) return;
+      var h = document.getElementById('workoutLogTitle');
+      if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+    }, 0);
+  }
+  // retryCompleteOn re-opens Mark complete for `date`, going back to that day
+  // first when another is shown (and waiting for it to be drawn).
+  function retryCompleteOn(date) {
+    var shown = (document.getElementById('formDate') || {}).value || '';
+    if (shown === date) { markCompleteQueue(); return; }
+    navigateToDate(date);
+    var tries = 0;
+    (function when() {
+      var now = (document.getElementById('formDate') || {}).value || '';
+      var loading = document.querySelector('#todayEx .day-load-msg');
+      if (now === date && !loading && document.getElementById('markCompleteBtn')) { markCompleteQueue(); return; }
+      if (++tries < 150) { setTimeout(when, 100); return; }
+      // Never got there: say so, with the same Retry.
+      saveStatus('error', 'Plan didn\'t advance');
+      var t = document.querySelector('#saveErrorBanner .save-error-text');
+      if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete. Couldn\'t open that day; Retry to try again.';
+      setRetryAction(function() { retryCompleteOn(date); });
+    })();
   }
   // completionForDate returns the completion binding for a day, or null.
   function completionForDate(date) {
@@ -689,12 +853,12 @@
     // says the day is done.
     grp.hidden = !!disabled;
     grp.classList.toggle('d-none', !!disabled);
-    grp.querySelectorAll('button').forEach(function(b) {
+    grp.querySelectorAll('button:not(.dropdown-item)').forEach(function(b) {
       b.disabled = disabled;
       b.classList.toggle('disabled', disabled);
       b.setAttribute('aria-disabled', disabled ? 'true' : 'false');
       b.title = disabled ? 'This day is complete. You can edit its sets, but not load a new session onto it'
-                         : 'Load the next queued workout into the log';
+                         : (b.id === 'queueLoadBtn' ? 'Load the next queued workout into the log' : 'Choose another session');
       // Disabled, it drops the primary fill so it doesn't read as the action
       // to take; the completed card says why in visible text.
       if (disabled) {
@@ -732,6 +896,10 @@
     }
     if (!window._queue) { el.innerHTML = ''; return; }
     window._activeSessionID = window._queue.Current ? window._queue.Current.ID : 0;
+    // A session picked from the menu for this day stays the day's session.
+    var picked = 0;
+    try { picked = parseInt(window.sessionStorage.getItem('pumpPickedSession:' + date) || '0', 10); } catch (_) {}
+    if (picked && queueSessionById(picked)) window._activeSessionID = picked;
     // "Next up" is about today and what's ahead. A past day with nothing
     // logged gets no plan card (it read as if that day still owed Legs);
     // Start in the bar can still put the plan on it to log a missed session,
@@ -813,7 +981,7 @@
       b.type = 'button'; b.className = 'dropdown-item';
       // Day labels repeat across the rotation, so each says where it sits.
       b.textContent = s.Label + (i === 0 ? ' (next up)' : ' (in ' + (i + 1) + ' sessions)');
-      b.addEventListener('click', function() { loadQueueSession(s.ID); });
+      b.addEventListener('click', function() { loadQueueSession(s.ID); focusLogTitleSoon(); });
       li.appendChild(b); menu.appendChild(li);
     });
   }
@@ -905,6 +1073,8 @@
     var nextLabel = (idx >= 0 && sessions.length) ? sessions[(idx + 1) % sessions.length].Label : (window._queue.NextLabel || '');
     var items = s.Items || [];
     var totalSets = items.reduce(function(n, it) { return n + (it.TargetSets > 0 ? it.TargetSets : 1); }, 0);
+    // Kept for the progress line, which counts only sets the plan asked for.
+    window._progressItems = items;
     // Collapsed to a one-line summary by default so the day's log stays near
     // the top; the full prescription and coaching notes are one tap away.
     // Opening or closing it is remembered on this device (planDetailsToggled).
@@ -957,6 +1127,81 @@
     // A logged set whose edit failed is still logged (at its saved numbers).
     return document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length;
   }
+  // leftOffText words the unlogged suggestions Mark complete leaves off the
+  // way the plan card counts: sets the plan asked for are "planned", the
+  // rest (a routine, extra exercises) are "suggested".
+  function leftOffText(n) {
+    var items = window._progressItems || [];
+    // Logged sets by exercise (a set being taken back isn't logged).
+    var byName = {};
+    document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').forEach(function(r) {
+      var sid = r.dataset.setId;
+      if (sid && typeof _failedDeletes === 'object' && _failedDeletes[sid] && _failedDeletes[sid].kind === 'load') return;
+      var nm = (r.querySelector('input[name="name"]') || {}).value || '';
+      byName[nm] = (byName[nm] || 0) + 1;
+    });
+    // What each plan line still needs, after its own exercise and then its
+    // alternative are counted (as the plan card counts them).
+    var left = items.map(function(it) {
+      var want = it.TargetSets > 0 ? it.TargetSets : 1;
+      var m = Math.min(want, byName[it.ExerciseName] || 0); byName[it.ExerciseName] = (byName[it.ExerciseName] || 0) - m;
+      return want - m;
+    });
+    items.forEach(function(it, i) {
+      if (!it.AltExerciseName || !left[i]) return;
+      var a = Math.min(left[i], byName[it.AltExerciseName] || 0); byName[it.AltExerciseName] = (byName[it.AltExerciseName] || 0) - a;
+      left[i] -= a;
+    });
+    // Each unlogged suggestion left off is "planned" if a line still owes a
+    // set of its exercise (or that line's alternative), else "suggested".
+    var planned = 0;
+    var claim = function(r) {
+      var nm = (r.querySelector('input[name="name"]') || {}).value || '';
+      for (var i = 0; i < items.length; i++) {
+        if (left[i] > 0 && (items[i].ExerciseName === nm || items[i].AltExerciseName === nm)) { left[i]--; planned++; return; }
+      }
+    };
+    document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-saving="true"])').forEach(function(r) {
+      if (r.dataset.touched === 'true' && !r.classList.contains('entry-save-failed')) return;
+      claim(r);
+    });
+    // A set being taken back is left off too, against its own plan line.
+    document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').forEach(function(r) {
+      var sid = r.dataset.setId;
+      if (sid && typeof _failedDeletes === 'object' && _failedDeletes[sid] && _failedDeletes[sid].kind === 'load') claim(r);
+    });
+    planned = Math.min(planned, n);
+    var other = n - planned;
+    // "6 planned and 3 suggested sets aren't logged and"
+    var what = planned && other ? planned + ' planned and ' + other + ' suggested'
+      : planned ? planned + ' planned' : other + ' suggested';
+    return what + (n === 1 ? ' set isn\'t' : ' sets aren\'t') + ' logged and';
+  }
+  // plannedLoggedCount is how many logged sets the plan asked for: per plan
+  // exercise (or its alternative), up to its set count. Anything else logged
+  // is extra, not progress on the plan.
+  function plannedLoggedCount() {
+    var items = window._progressItems || [];
+    var byName = {};
+    document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').forEach(function(r) {
+      var n = (r.querySelector('input[name="name"]') || {}).value || '';
+      byName[n] = (byName[n] || 0) + 1;
+    });
+    // Each logged set counts toward one plan line only: every line takes its
+    // own exercise first, then what's left goes to alternatives.
+    var got = items.map(function(it) {
+      var want = it.TargetSets > 0 ? it.TargetSets : 1;
+      var main = Math.min(want, byName[it.ExerciseName] || 0);
+      byName[it.ExerciseName] = (byName[it.ExerciseName] || 0) - main;
+      return main;
+    });
+    return items.reduce(function(sum, it, i) {
+      var want = it.TargetSets > 0 ? it.TargetSets : 1;
+      var alt = it.AltExerciseName ? Math.min(want - got[i], byName[it.AltExerciseName] || 0) : 0;
+      if (alt) byName[it.AltExerciseName] -= alt;
+      return sum + got[i] + alt;
+    }, 0);
+  }
   // updatePlanProgress keeps the plan footer honest as the day fills in:
   // how to start before anything is loaded, then sets logged against the
   // prescription. Called on every log change (refreshIdleStatus).
@@ -990,9 +1235,11 @@
       // so count what's entered, not "logged".
       p.textContent = rows + ' of ' + total + ' planned sets entered · not saved yet';
     } else {
-      var base = logged > total
-          ? logged + ' sets logged (' + total + ' planned)'
-          : logged + ' of ' + total + ' planned sets logged';
+      // Planned sets logged, and anything beyond the plan said separately
+      // (so 3 extra deadlifts don't read as the plan being done).
+      var planned = plannedLoggedCount();
+      var extra = logged - planned;
+      var base = planned + ' of ' + total + ' planned sets logged' + (extra > 0 ? ' · ' + extra + ' extra' : '');
       p.textContent = sum.any ? base + ' · ' + sum.text.charAt(0).toLowerCase() + sum.text.slice(1) : base;
     }
   }
@@ -1013,7 +1260,7 @@
       b.className = 'dropdown-item';
       var n = r.Items ? r.Items.length : 0;
       b.textContent = r.Name + ' · ' + n + (n === 1 ? ' set' : ' sets');
-      b.addEventListener('click', function() { startRoutine(r.ID); });
+      b.addEventListener('click', function() { startRoutine(r.ID); focusLogTitleSoon(); });
       li.appendChild(b);
       menu.appendChild(li);
     });
@@ -1068,6 +1315,11 @@
       soreEl.value = dt.getFullYear() + '-' +
         String(dt.getMonth() + 1).padStart(2, '0') + '-' +
         String(dt.getDate()).padStart(2, '0');
+      // On a day other than today the labels name the dates they save to.
+      var isToday = d === localDateStr(new Date());
+      var rl = document.getElementById('feedbackRpeLabel'), sl = document.getElementById('feedbackSoreLabel');
+      if (rl) rl.textContent = (isToday ? 'Today\'s' : fmtDate(d)) + ' session RPE (6–10)';
+      if (sl) sl.textContent = (isToday ? 'Yesterday\'s' : fmtDate(soreEl.value)) + ' soreness / irritation (0–3)';
     }
   }
 
@@ -1114,7 +1366,7 @@
     }
     document.getElementById('exModalEdit').href = '/exercise/?id=' + ex.ID;
     document.getElementById('exModalAdd').onclick = function() {
-      addExercise(ex.Name, ex.Weight, ex.Reps, ex.Color, true);
+      pickExercise(null, ex.Name, ex.Weight, ex.Reps, ex.Color);
     };
     bootstrap.Modal.getOrCreateInstance(document.getElementById('exModal')).show();
   }
@@ -1128,6 +1380,12 @@
   function jumpToPicker() {
     var picker = document.getElementById('exercisePicker');
     if (!picker) return true;
+    // On the group of what's being done now (the last exercise in the log),
+    // unless a chip was picked by hand.
+    if (!window._userPickedGroup) {
+      var g0 = defaultPickerGroup();
+      if (g0 && g0 !== window._selectedGroup && document.querySelector('.group-chip[data-group="' + CSS.escape(g0) + '"]')) selectGroup(g0);
+    }
     picker.scrollIntoView({behavior: 'instant', block: 'start'});
     var chip = picker.querySelector('.group-chip.active') || picker.querySelector('.group-chip');
     if (chip) chip.focus({preventScroll: true});

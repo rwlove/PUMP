@@ -127,7 +127,7 @@
 .settings-row:last-of-type { border-bottom: 0; }
 .settings-row:has(textarea) { align-items: start; }
 .settings-row-block { display: block; margin: 0; min-width: 0; }
-.settings-row-block > legend { margin-bottom: 0.5rem !important; }
+.settings-row-block > legend { margin-bottom: 0.5rem !important; flex-wrap: wrap; }
 .settings-row-block .form-text { margin-top: 0.5rem; }
 .settings-row > .settings-label { font-weight: 600; display: flex; align-items: center; }
 .settings-row .form-text { grid-column: 1 / -1; margin-top: 0; max-width: 70ch; }
@@ -190,7 +190,8 @@
 .sec-more[open] > .sec-more-toggle .chev { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { .sec-more-toggle .chev { transition: none; } }
 .sec-more > summary::-webkit-details-marker { display: none; }
-.sec-groups { margin-top: 0.75rem; display: grid; gap: 0.75rem; }
+/* One column that never grows past the panel (a long muscle name wraps). */
+.sec-groups { margin-top: 0.75rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
 .sec-group:not(:has(input)) { display: none; }
 
 /* Muscle catalog chips: the remove control is a real ≥24px button. */
@@ -243,9 +244,11 @@ a.health-tile-link:hover .panel { transform: translateY(-2px); box-shadow: var(-
 .panel.is-stale .health-asof { color: var(--bs-warning-text-emphasis); }
 .health-week { display: flex; gap: 6px; margin-top: 0.5rem; }
 /* Round markers, not boxes: they report, they aren't buttons. */
+/* Shrinks (staying round) when seven don't fit: 320px with large text. */
 .health-day {
-  flex: 0 0 28px;
-  height: 28px;
+  flex: 0 1 28px;
+  min-width: 0;
+  aspect-ratio: 1;
   display: flex;
   align-items: center;
   justify-content: center;

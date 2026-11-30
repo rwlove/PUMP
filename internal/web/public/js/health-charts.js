@@ -59,6 +59,23 @@ function hcRollingAvg(vals, win) {
 // hcShortDate renders "YYYY-MM-DD" in the app's one date style via
 // common.js fmtDate ("Nov 24", or "Nov 24, 2025" outside this year); the
 // local fallback only runs if common.js is older than this file.
+// hcFillDays returns the readings with an empty slot for each day that has
+// none, so a bar chart's category axis keeps time: days without data show
+// as gaps instead of the bars either side sitting together.
+function hcFillDays(data) {
+    if (!data.length) return data;
+    const sorted = data.slice().sort((a, b) => a.Date < b.Date ? -1 : a.Date > b.Date ? 1 : 0);
+    const byDate = new Map(sorted.map(d => [d.Date, d]));
+    const day = s => { const p = s.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); };
+    const iso = t => new Date(t).toISOString().slice(0, 10);
+    const out = [];
+    for (let t = day(sorted[0].Date), end = day(sorted[sorted.length - 1].Date); t <= end; t += 86400000) {
+        const k = iso(t);
+        out.push(byDate.get(k) || { Date: k, missing: true });
+    }
+    return out;
+}
+
 function hcShortDate(s) {
     if (typeof fmtDate === 'function') return fmtDate(s);
     const p = String(s || '').split('-').map(Number);
@@ -235,7 +252,8 @@ function renderStepsTab(period) {
                 { type: 'line', label: '7-day avg', data: hcRollingAvg(vals, 7), borderColor: hcColor('--bs-secondary-color', '#888'), borderWidth: 2, pointRadius: 0, tension: 0.3, order: 1 },
             // No legend entry for an average with nothing to draw (fewer
             // than 7 days in the range).
-            ].filter(ds => ds.type !== 'line' || ds.data.some(v => v != null && !Number.isNaN(v)))
+            // (A line needs two points to show at all.)
+            ].filter(ds => ds.type !== 'line' || ds.data.filter(v => v != null && !Number.isNaN(v)).length >= 2)
         },
         options: { responsive: true, aspectRatio: hcAspect(), scales: { x: hcAxisOpts.x, y: hcAxisOpts.yCount('Steps') }, plugins: { legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 12 } } } } }
     });
@@ -376,19 +394,22 @@ function renderSleepTab(period) {
     if (!data.length) { if (canvas) canvas.style.display = 'none'; if (noData) noData.style.display = 'block'; _sleepChart = hcDestroy(_sleepChart); hcSummary('sleep-chart', 'Nightly sleep', [], hcFmtDur); return; }
     if (canvas) canvas.style.display = ''; if (noData) noData.style.display = 'none';
 
-    const labels = data.map(d => hcShortDate(d.Date));
     const hasStages = data.some(d => (d.Deep + d.Light + d.REM + d.Awake) > 0);
+    // Nights with no reading keep their place on the axis (an empty slot).
+    const days = hcFillDays(data);
+    const labels = days.map(d => hcShortDate(d.Date));
+    const hrs = (d, k) => d.missing ? null : +(d[k] / 60).toFixed(2);
     let datasets;
     if (hasStages) {
         const seg = { borderColor: hcBodyBg(), borderWidth: 1, borderSkipped: false };
         datasets = [
-            Object.assign({ label: 'Deep', data: data.map(d => +(d.Deep / 60).toFixed(2)), backgroundColor: hcPal('deep') }, seg),
-            Object.assign({ label: 'Light', data: data.map(d => +(d.Light / 60).toFixed(2)), backgroundColor: hcPal('light') }, seg),
-            Object.assign({ label: 'REM', data: data.map(d => +(d.REM / 60).toFixed(2)), backgroundColor: hcPal('rem') }, seg),
-            Object.assign({ label: 'Awake', data: data.map(d => +(d.Awake / 60).toFixed(2)), backgroundColor: hcPal('awake') }, seg),
+            Object.assign({ label: 'Deep', data: days.map(d => hrs(d, 'Deep')), backgroundColor: hcPal('deep') }, seg),
+            Object.assign({ label: 'Light', data: days.map(d => hrs(d, 'Light')), backgroundColor: hcPal('light') }, seg),
+            Object.assign({ label: 'REM', data: days.map(d => hrs(d, 'REM')), backgroundColor: hcPal('rem') }, seg),
+            Object.assign({ label: 'Awake', data: days.map(d => hrs(d, 'Awake')), backgroundColor: hcPal('awake') }, seg),
         ];
     } else {
-        datasets = [{ label: 'Sleep', data: data.map(d => +(d.Minutes / 60).toFixed(2)), backgroundColor: hcPal('deep'), borderRadius: 4 }];
+        datasets = [{ label: 'Sleep', data: days.map(d => hrs(d, 'Minutes')), backgroundColor: hcPal('deep'), borderRadius: 4 }];
     }
     hcSummary('sleep-chart', 'Nightly sleep', data.map(d => ({ Date: d.Date, v: d.Minutes })), hcFmtDur);
     _sleepChart = hcDestroy(_sleepChart);
@@ -410,8 +431,8 @@ function renderSleepTab(period) {
                         label(c) { return c.dataset.label + ': ' + hcFmtDur(c.raw * 60); },
                         footer(items) {
                             if (!items.length) return '';
-                            const n = data[items[0].dataIndex];
-                            if (!n) return '';
+                            const n = days[items[0].dataIndex];
+                            if (!n || n.missing) return '';
                             const lines = [];
                             if (n.Bedtime) lines.push('Asleep ' + n.Bedtime);
                             if (n.WakeTime) lines.push('Woke ' + n.WakeTime);
@@ -493,7 +514,8 @@ function renderActiveCalories(period) {
     _calChart = hcDestroy(_calChart);
     _calChart = new Chart(canvas, {
         type: 'bar',
-        data: { labels: data.map(d => hcShortDate(d.Date)), datasets: [{ label: 'Active kcal', data: data.map(d => Math.round(d.Value)), backgroundColor: hcPal('cal'), borderRadius: 4 }] },
+        // Days with no reading keep their place on the axis.
+        data: (() => { const days = hcFillDays(data); return { labels: days.map(d => hcShortDate(d.Date)), datasets: [{ label: 'Active kcal', data: days.map(d => d.missing ? null : Math.round(d.Value)), backgroundColor: hcPal('cal'), borderRadius: 4 }] }; })(),
         options: { responsive: true, aspectRatio: hcAspect(), scales: { x: hcAxisOpts.x, y: hcAxisOpts.yCount('kcal') }, plugins: { legend: { display: false } } }
     });
 }

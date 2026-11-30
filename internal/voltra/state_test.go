@@ -83,9 +83,24 @@ func TestDisarmClearsEverything(t *testing.T) {
 	SetWantLoad(true)
 	Report(true, "")
 
-	s := Disarm()
+	s := DisarmIf(0)
 	if s.ArmedSetID != 0 || s.Loaded || s.WantLoad || s.Recording() {
 		t.Errorf("disarm left state behind: %+v", s)
+	}
+}
+
+// A late release of a deleted set must not drop the set armed after it.
+func TestDisarmIfIgnoresAnotherArmedSet(t *testing.T) {
+	t.Cleanup(Reset)
+	Reset()
+	Arm(5, "60")
+	SetWantLoad(true)
+
+	if s := DisarmIf(4); s.ArmedSetID != 5 || !s.WantLoad || s.WeightLb != "60" {
+		t.Errorf("DisarmIf(4) changed set 5: %+v", s)
+	}
+	if s := DisarmIf(5); s.ArmedSetID != 0 || s.WantLoad {
+		t.Errorf("DisarmIf(5) left set 5 armed: %+v", s)
 	}
 }
 
