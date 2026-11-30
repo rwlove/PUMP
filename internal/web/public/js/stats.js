@@ -41,7 +41,7 @@ function dateAxis(dates, pad) {
     const base = dates[0];
     const span = dates.length ? dayOffset(dates[dates.length - 1], base) : 0;
     const p = pad || 0;
-    const step = [1, 2, 7, 14, 30, 61, 91, 182, 365, 730].find(n => span / n <= 5) || Math.ceil(span / 5);
+    const step = span <= 7 ? 1 : ([1, 2, 7, 14, 30, 61, 91, 182, 365, 730].find(n => span / n <= 5) || Math.ceil(span / 5));
     const vals = [];
     for (let v = 0; v <= span; v += step) vals.push(v);
     // Close on the last day, dropping an interior tick that would crowd it.
@@ -55,10 +55,11 @@ function dateAxis(dates, pad) {
         max: span === 0 ? 1 : span + p,
         grid: { display: false },
         afterBuildTicks(scale) { scale.ticks = vals.map(v => ({ value: v })); },
+        // A week or less labels every day (tilted when they don't fit).
         ticks: {
-            autoSkip: true,
+            autoSkip: span > 7,
             autoSkipPadding: 16,
-            maxRotation: 0,
+            maxRotation: span > 7 ? 0 : 50,
             callback(v) { return fd(ymdPlusDays(base, v)); },
         },
     };

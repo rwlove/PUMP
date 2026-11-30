@@ -578,8 +578,8 @@
       // what gets left off.
       body: (edited.length ? (edited.length === 1 ? 'Your edited suggestion will be logged: ' : edited.length + ' edited suggestions will be logged: ') +
                 editedTxt.join('; ') + '. Cancel to change or remove ' + (edited.length === 1 ? 'it' : 'them') + ' first.\n' : '') +
-        ((dropped + failedRows) ? (dropped + failedRows) + ((dropped + failedRows) === 1 ? ' planned set isn\'t' : ' planned sets aren\'t') +
-                ' logged and will be left off' + (failedRows ? ' (' + failedRows + ' failed to save; Cancel to retry first)' : '') + '.\n'
+        ((dropped + failedRows) ? leftOffText(dropped + failedRows) +
+                ' will be left off' + (failedRows ? ' (' + failedRows + ' failed to save; Cancel to retry first)' : '') + '.\n'
               : (!logged && !edited.length ? 'No sets are logged for this day yet.\n' : '')) +
         (failedEdits.length ? (failedEdits.length === 1 ? '1 change to a logged set isn\'t saved; completing keeps it as ' : failedEdits.length + ' changes to logged sets aren\'t saved; completing keeps them as ') +
                 editsTxt.join('; ') + ' (Cancel to retry first).\n' : '') +
@@ -1106,6 +1106,32 @@
   function loggedSetCount() {
     // A logged set whose edit failed is still logged (at its saved numbers).
     return document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length;
+  }
+  // leftOffText words the unlogged suggestions Mark complete leaves off the
+  // way the plan card counts: sets the plan asked for are "planned", the
+  // rest (a routine, extra exercises) are "suggested".
+  function leftOffText(n) {
+    // What each plan line still needs (its exercise, or its alternative).
+    var need = {};
+    (window._progressItems || []).forEach(function(it) { need[it.ExerciseName] = (need[it.ExerciseName] || 0) + (it.TargetSets > 0 ? it.TargetSets : 1); });
+    document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').forEach(function(r) {
+      var nm = (r.querySelector('input[name="name"]') || {}).value || '';
+      if (need[nm]) need[nm]--;
+    });
+    // Each unlogged suggestion left off is "planned" if its exercise still
+    // has plan sets to do, otherwise "suggested" (a routine, an extra).
+    var planned = 0;
+    document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-saving="true"])').forEach(function(r) {
+      if (r.dataset.touched === 'true' && !r.classList.contains('entry-save-failed')) return;
+      var nm = (r.querySelector('input[name="name"]') || {}).value || '';
+      if (need[nm] > 0) { need[nm]--; planned++; }
+    });
+    planned = Math.min(planned, n);
+    var other = n - planned;
+    // "6 planned and 3 suggested sets aren't logged and"
+    var what = planned && other ? planned + ' planned and ' + other + ' suggested'
+      : planned ? planned + ' planned' : other + ' suggested';
+    return what + (n === 1 ? ' set isn\'t' : ' sets aren\'t') + ' logged and';
   }
   // plannedLoggedCount is how many logged sets the plan asked for: per plan
   // exercise (or its alternative), up to its set count. Anything else logged

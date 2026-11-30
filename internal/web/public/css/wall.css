@@ -311,7 +311,8 @@ body.cursor-idle * {
   margin-left: 4px;
 }
 .wall-set-meta {
-  font-size: 0.85rem;
+  /* Read from across the gym, like the set beside it. */
+  font-size: 1.35rem;
   color: var(--wall-muted);
 }
 

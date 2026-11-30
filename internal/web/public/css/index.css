@@ -1432,6 +1432,8 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   .workout-entry-group .entry-controls { column-gap: 4px; }
   .workout-entry-group .entry-body { column-gap: 4px; }
   .workout-entry-group .entry-num { width: max(54px, calc(2.3em + 6px)); }
+  /* The weight takes "112.5" / "256.4" whole; reps stay compact. */
+  .workout-entry-group .entry-num[name="weight"] { width: max(62px, calc(3.2em + 4px)); padding-left: 4px; padding-right: 4px; }
   .workout-entry-group .voltra-load-btn { padding: 0 5px; font-size: 0.8rem; }
   .workout-entry-group .entry-confirm-btn { margin-left: 2px; }
 }

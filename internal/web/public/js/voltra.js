@@ -217,7 +217,9 @@ function voltraMaybeApplyCompletion(state) {
         // day is shown again.
         var sidC = state.CompletedSetID || 0;
         var setC = sidC && (window._allSets || []).find(function(x) { return x.ID === sidC; });
+        if (setC && voltraDoneHas(sidC)) return; // an extra set: handled when its day is shown
         if (setC && typeof sendOffscreenEdit === 'function') {
+            voltraDoneAdd(sidC);
             sendOffscreenEdit(setC.Date, sidC,
                 { Name: setC.Name, Weight: setC.Weight, Note: setC.Note || '', AddedWeight: setC.AddedWeight },
                 { weight: String(setC.Weight), reps: String(state.CompletedReps), addedWeight: setC.AddedWeight });
@@ -227,6 +229,12 @@ function voltraMaybeApplyCompletion(state) {
         return;
     }
 
+    // This set already has the trainer's reps: the trainer stayed loaded and
+    // recorded another set on it. That one goes to the next set (a
+    // suggestion to ✓), never over the set already done.
+    if (voltraDoneHas(sidD)) { voltraExtraSet(entry, state.CompletedReps); return; }
+    voltraDoneAdd(sidD);
+
     var repsInput = entry.querySelector('input[name="reps"]');
     if (repsInput) repsInput.value = state.CompletedReps;
     entry.dataset.source = 'voltra';
@@ -235,6 +243,41 @@ function voltraMaybeApplyCompletion(state) {
     voltraChip(entry);
 
     voltraAdvance(entry);
+}
+
+// Sets the trainer has already reported reps for (kept across reloads).
+function voltraDoneList() {
+    try { return JSON.parse(window.sessionStorage.getItem('pumpVoltraDone') || '[]') || []; } catch (_) { return []; }
+}
+function voltraDoneHas(id) { return !!id && voltraDoneList().indexOf(Number(id)) !== -1; }
+function voltraDoneAdd(id) {
+    if (!id) return;
+    var a = voltraDoneList();
+    if (a.indexOf(Number(id)) !== -1) return;
+    a.push(Number(id));
+    try { window.sessionStorage.setItem('pumpVoltraDone', JSON.stringify(a.slice(-200))); } catch (_) {}
+}
+
+// voltraExtraSet puts reps the trainer recorded on an already-finished set
+// (it stayed loaded and Rob did another) into the next set of that exercise
+// as a suggestion to ✓ — a new one if there's none left — and says so.
+function voltraExtraSet(entry, reps) {
+    var grp = entry.closest('.workout-entry-group');
+    if (!grp) return;
+    var rows = Array.prototype.slice.call(grp.querySelectorAll('.workout-entry'));
+    var next = rows.slice(rows.indexOf(entry) + 1).find(function(r) { return r.classList.contains('entry-uncommitted') && r.dataset.saving !== 'true'; });
+    if (!next && typeof addExercise === 'function') {
+        var last = rows[rows.length - 1];
+        var nm = last.querySelector('input[data-exname]') || last.querySelector('input[name="name"]');
+        next = addExercise(nm ? nm.value : voltraEntryName(entry), (entry.querySelector('input[name="weight"]') || {}).value || '', String(reps),
+            entry.dataset.exerciseColor, true, undefined, { target: entry.dataset.target || '', keepWeight: true, keepReps: true });
+    }
+    if (!next) return;
+    var r = next.querySelector('input[name="reps"]');
+    if (r) r.value = String(reps);
+    next.dataset.touched = 'true';
+    if (typeof persistUncommittedPrefills === 'function') persistUncommittedPrefills();
+    voltraStickyNote(next, 'The trainer recorded ' + reps + ' more reps after the last set. Tap ✓ to log them as this set.');
 }
 
 // voltraAdvance arms the next Voltra set after `entry` in DOM order, so the
@@ -309,6 +352,10 @@ function voltraArm(entry) {
     }
     if (sid && typeof logEditProblem === 'function' && logEditProblem(entry)) {
         showEntryHint(entry, logEditProblem(entry)); focusMissingNumber(entry); return;
+    }
+    // A slip on a logged set isn't put on the trainer until it's kept.
+    if (sid && typeof plausibilityProblem === 'function' && plausibilityProblem(entry) && entry._bigOk !== rowNums(entry)) {
+        showEntryHint(entry, plausibilityProblem(entry) + ' Fix it first.'); return;
     }
     if (!sid) {
         // Uncommitted prefill Voltra row: no server set id yet. Arming it IS the
@@ -484,6 +531,9 @@ function voltraToggleLoad(entry) {
     // Cancel/Unload always goes through.
     if (wantLoad && typeof logEditProblem === 'function' && logEditProblem(entry)) {
         showEntryHint(entry, logEditProblem(entry)); focusMissingNumber(entry); return;
+    }
+    if (wantLoad && typeof plausibilityProblem === 'function' && plausibilityProblem(entry) && entry._bigOk !== rowNums(entry)) {
+        showEntryHint(entry, plausibilityProblem(entry) + ' Fix it first.'); return;
     }
 
     // Loading a set that isn't current arms it first — pressing LOAD is a

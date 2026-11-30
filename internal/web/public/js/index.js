@@ -577,12 +577,14 @@ function newSetProblem(e) {
     if (e.dataset.bodyweight !== 'true' && (w === '' || isNaN(+w) || +w < 0)) return 'Enter the weight to log this set.';
     return '';
 }
-// A suggested number is selected when its field is focused, so typing
+// A number in the log is selected when its field is focused, so typing
 // replaces it (tapping "140" and typing 145 gave 141450).
 document.addEventListener('focusin', function(e) {
     var t = e.target;
     if (!t || t.tagName !== 'INPUT' || !/^(weight|reps|added_weight)$/.test(t.name || '')) return;
-    if (!t.closest('#todayEx .workout-entry.entry-uncommitted')) return;
+    // Suggestions and logged sets alike: a tap then typing replaces the
+    // number (a logged 140 corrected to 135 became 141350).
+    if (!t.closest('#todayEx .workout-entry')) return;
     setTimeout(function() { if (document.activeElement === t) { try { t.select(); } catch (_) {} } }, 0);
 });
 
@@ -599,6 +601,19 @@ function implausibleWeight(e) {
     if (m && +m[1] > ref) ref = +m[1];
     var limit = ref > 0 ? Math.max(ref * 2, ref + 50) : 1000;
     return w > limit ? String(w) : '';
+}
+// plausibilityProblem says when a row's numbers look like a slip (a weight
+// far above anything logged for the exercise, or reps far beyond any set of
+// it), else ''. Asked once per value: _bigOk holds the numbers Rob kept.
+function plausibilityProblem(e) {
+    var w = implausibleWeight(e);
+    if (w) return w + ' lb is far above anything logged for this.';
+    var r = +((e.querySelector('input[name="reps"]') || {}).value || 0);
+    var name = (e.querySelector('input[name="name"]') || {}).value || '';
+    var refR = 0;
+    (window._allSets || []).forEach(function(x) { if (x.Name === name && +x.Reps > refR && String(x.ID) !== String(e.dataset.setId || '')) refR = +x.Reps; });
+    if (r > Math.max(60, refR * 3)) return r + ' reps is far beyond any set of this.';
+    return '';
 }
 function focusMissingNumber(e) {
     // The same rules as newSetProblem: reps blank/invalid/under 1 first, then
@@ -640,6 +655,18 @@ function saveWorkoutPerSet(opts) {
                 keepFailedEdit(saveDay, e.dataset.setId, e, null);
                 // Its Retry goes to the empty field (there's nothing to resend).
                 if (!opts.skipInvalid) markEntryFailed(e, function() { focusMissingNumber(e); }, null, bad);
+                return false;
+            }
+            // A slip (a number far beyond anything logged) isn't saved until
+            // Rob says so: Retry keeps it.
+            var odd = plausibilityProblem(e);
+            if (odd && e._bigOk !== rowNums(e)) {
+                keepFailedEdit(saveDay, e.dataset.setId, e, null);
+                if (!opts.skipInvalid) markEntryFailed(e, function() {
+                    e._bigOk = rowNums(e);
+                    e.dataset.dirty = 'true';
+                    return saveWorkoutPerSet();
+                }, null, 'Change not saved: ' + odd + ' Fix it, or Retry to save it anyway.');
                 return false;
             }
         }
@@ -2290,14 +2317,14 @@ function commitUncommittedEntry(entry) {
         focusMissingNumber(entry);
         return Promise.resolve();
     }
-    // A weight far above anything done before is checked once: the next ✓
-    // (or Enter) with the same number logs it.
-    var big = implausibleWeight(entry);
-    if (big && entry._bigOk !== big) {
-        entry._bigOk = big;
+    // Numbers far beyond anything done before are checked once: the next ✓
+    // (or Enter) with the same numbers logs them.
+    var odd = plausibilityProblem(entry);
+    if (odd && entry._bigOk !== rowNums(entry)) {
+        entry._bigOk = rowNums(entry);
         entry._bigAsk = true;
-        showEntryHint(entry, big + ' lb is far above anything logged for this. Check it, then tap ✓ again to log it.');
-        var wi = entry.querySelector('input[name="weight"]');
+        showEntryHint(entry, odd + ' Check it, then tap ✓ again to log it.');
+        var wi = /reps/.test(odd) ? entry.querySelector('input[name="reps"]') : entry.querySelector('input[name="weight"]');
         if (wi) wi.focus();
         return Promise.resolve();
     }
