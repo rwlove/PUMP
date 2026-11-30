@@ -383,7 +383,7 @@ function refreshIdleStatus() {
     var lastLogged = anchor || (loggedRows.length ? loggedRows[loggedRows.length - 1] : null);
     loggedRows.forEach(function(r) { r.classList.toggle('is-last-logged', r === lastLogged); });
     var nextOk = loadingRow ? loadingRow.querySelector('.voltra-load-btn') : firstPending && (
-        (firstPending.classList.contains('voltra-set') && (typeof voltraLiveDay !== 'function' || voltraLiveDay()) && firstPending.querySelector('.voltra-load-btn')) ||
+        (firstPending.classList.contains('voltra-set') && firstPending.dataset.voltraReps !== '1' && (typeof voltraLiveDay !== 'function' || voltraLiveDay()) && firstPending.querySelector('.voltra-load-btn')) ||
         firstPending.querySelector('.entry-confirm-btn'));
     document.querySelectorAll('#todayEx .is-next').forEach(function(b) {
         if (b !== nextOk) b.classList.remove('is-next');
@@ -2827,6 +2827,8 @@ function persistUncommittedPrefills() {
             loadIntent:  entry.dataset.loadIntent === '1' || undefined,
             // Left off by "Complete without the unsaved set".
             leaveOff:    entry.dataset.leaveOff === '1' || undefined,
+            // Holds a set the trainer recorded (✓ logs it; no Load).
+            voltraReps:  entry.dataset.voltraReps === '1' || undefined,
             // Its save was out when this was written (see the reload check
             // in restoreUncommittedPrefills).
             saving:      entry.dataset.saving === 'true' || entry.dataset.wasSaving === '1' || undefined,
@@ -2876,6 +2878,13 @@ function restoreUncommittedPrefills(date) {
         recheck = false;
         if (p.loadIntent && el) el.dataset.loadIntent = '1';
         if (p.leaveOff && el) el.dataset.leaveOff = '1';
+        if (p.voltraReps && el) {
+            // A set the trainer recorded, waiting for ✓: no Load, and its note.
+            el.dataset.voltraReps = '1';
+            el.dataset.source = 'voltra';
+            if (typeof voltraPaint === 'function') voltraPaint(el);
+            if (typeof voltraStickyNote === 'function') voltraStickyNote(el, 'The trainer recorded another set: ' + p.reps + ' reps at ' + p.weight + ' lb. Tap ✓ to log it.', true);
+        }
         if (p.pid && el) {
             el.dataset.pid = p.pid;
             // Its save is still out: a second ✓ would log it twice.
@@ -3382,7 +3391,11 @@ function logAllInGroup(group) {
             if (nCheck) parts.push(nCheck + (nCheck === 1 ? ' set needs a check' : ' sets need a check'));
             if (live) { live.textContent = ''; var msg = nLogged + ' logged; ' + parts.join(' and ') + '.';
                         requestAnimationFrame(function() { live.textContent = msg; }); }
-            if (needs[0]._bigAsk) { var wf = needs[0].querySelector('input[name="weight"]'); if (wf) wf.focus(); }
+            if (needs[0]._bigAsk) {
+                var hintT = (needs[0].querySelector('.entry-hint') || {}).textContent || '';
+                var wf = needs[0].querySelector(/ reps /.test(hintT) ? 'input[name="reps"]' : /added/.test(hintT) ? 'input[name="added_weight"]' : 'input[name="weight"]');
+                if (wf) wf.focus();
+            }
             else focusMissingNumber(needs[0]);
             return;
         }

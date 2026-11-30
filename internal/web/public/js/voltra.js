@@ -217,7 +217,14 @@ function voltraMaybeApplyCompletion(state) {
         // day is shown again.
         var sidC = state.CompletedSetID || 0;
         var setC = sidC && (window._allSets || []).find(function(x) { return x.ID === sidC; });
-        if (setC && voltraDoneHas(sidC)) return; // an extra set: handled when its day is shown
+        if (setC && voltraDoneHas(sidC)) {
+            // Another set on the still-loaded trainer: kept until its day is
+            // shown, then put on the next row to ✓.
+            var pe = voltraPendingExtras();
+            pe.push({ id: sidC, reps: state.CompletedReps, weight: state.WeightLb || setC.Weight });
+            voltraSetPendingExtras(pe);
+            return;
+        }
         if (setC && typeof sendOffscreenEdit === 'function') {
             voltraDoneAdd(sidC);
             sendOffscreenEdit(setC.Date, sidC,
@@ -233,7 +240,7 @@ function voltraMaybeApplyCompletion(state) {
     // This set already has the trainer's reps: the trainer stayed loaded and
     // recorded another set on it. That one goes to the next set (a
     // suggestion to ✓), never over the set already done.
-    if (voltraDoneHas(sidD)) { voltraExtraSet(entry, state.CompletedReps); return; }
+    if (voltraDoneHas(sidD)) { voltraExtraSet(entry, state.CompletedReps, state.WeightLb); return; }
     voltraDoneAdd(sidD);
 
     var repsInput = entry.querySelector('input[name="reps"]');
@@ -262,23 +269,46 @@ function voltraDoneAdd(id) {
 // voltraExtraSet puts reps the trainer recorded on an already-finished set
 // (it stayed loaded and Rob did another) into the next set of that exercise
 // as a suggestion to ✓ — a new one if there's none left — and says so.
-function voltraExtraSet(entry, reps) {
+function voltraExtraSet(entry, reps, weight) {
     var grp = entry.closest('.workout-entry-group');
-    if (!grp) return;
+    if (!grp) return false;
+    // At the weight that was on the trainer (or the finished set's).
+    var w = String(weight || (_voltraState && _voltraState.WeightLb) || (entry.querySelector('input[name="weight"]') || {}).value || '');
     var rows = Array.prototype.slice.call(grp.querySelectorAll('.workout-entry'));
-    var next = rows.slice(rows.indexOf(entry) + 1).find(function(r) { return r.classList.contains('entry-uncommitted') && r.dataset.saving !== 'true'; });
+    // The next suggestion not already holding a set the trainer recorded.
+    var next = rows.slice(rows.indexOf(entry) + 1).find(function(r) {
+        return r.classList.contains('entry-uncommitted') && r.dataset.saving !== 'true' && r.dataset.voltraReps !== '1';
+    });
     if (!next && typeof addExercise === 'function') {
-        var last = rows[rows.length - 1];
-        var nm = last.querySelector('input[data-exname]') || last.querySelector('input[name="name"]');
-        next = addExercise(nm ? nm.value : voltraEntryName(entry), (entry.querySelector('input[name="weight"]') || {}).value || '', String(reps),
-            entry.dataset.exerciseColor, true, undefined, { target: entry.dataset.target || '', keepWeight: true, keepReps: true });
+        var nm = entry.querySelector('input[data-exname]') || entry.querySelector('input[name="name"]');
+        next = addExercise(nm ? nm.value : voltraEntryName(entry), w, String(reps),
+            entry.dataset.exerciseColor, true, undefined,
+            { target: String(entry.dataset.target || '').replace(/ · last [^·]*$/, ''), keepWeight: true, keepReps: true });
     }
-    if (!next) return;
+    if (!next) return false;
+    var wi = next.querySelector('input[name="weight"]');
+    if (wi && w) wi.value = w;
     var r = next.querySelector('input[name="reps"]');
     if (r) r.value = String(reps);
     next.dataset.touched = 'true';
+    // A set already done: ✓ logs it; Load isn't offered on it (it would arm
+    // a finished set).
+    next.dataset.voltraReps = '1';
+    next.dataset.source = 'voltra';
+    voltraPaint(next);
     if (typeof persistUncommittedPrefills === 'function') persistUncommittedPrefills();
-    voltraStickyNote(next, 'The trainer recorded ' + reps + ' more reps after the last set. Tap ✓ to log them as this set.');
+    voltraStickyNote(next, 'The trainer recorded another set: ' + reps + ' reps at ' + w + ' lb. Tap ✓ to log it.');
+    if (typeof refreshIdleStatus === 'function') refreshIdleStatus();
+    return true;
+}
+
+// Extra sets the trainer recorded while their day wasn't shown, applied
+// when it is: [{id, reps, weight}].
+function voltraPendingExtras() {
+    try { return JSON.parse(window.sessionStorage.getItem('pumpVoltraExtras') || '[]') || []; } catch (_) { return []; }
+}
+function voltraSetPendingExtras(a) {
+    try { if (a.length) window.sessionStorage.setItem('pumpVoltraExtras', JSON.stringify(a)); else window.sessionStorage.removeItem('pumpVoltraExtras'); } catch (_) {}
 }
 
 // voltraAdvance arms the next Voltra set after `entry` in DOM order, so the
@@ -857,6 +887,17 @@ function voltraNoteNotLoaded(id) {
 }
 var _voltraAdvanceOnShow = 0;
 function voltraApplyNotLoaded(quiet) {
+    // Extra sets recorded while this day wasn't shown.
+    var pe = voltraPendingExtras();
+    if (pe.length) {
+        var keep = [];
+        pe.forEach(function(x) {
+            // (Kept until its row is drawn and grouped.)
+            var row = voltraEntryBySetId(x.id);
+            if (!(row && voltraExtraSet(row, x.reps, x.weight))) keep.push(x);
+        });
+        voltraSetPendingExtras(keep);
+    }
     // A set the trainer finished while its day wasn't shown: move on from it
     // now that its row is back.
     if (_voltraAdvanceOnShow) {
@@ -995,7 +1036,7 @@ function voltraPaint(entry) {
     var status = entry.querySelector('.voltra-status');
     if (!btn || !status) return;
     // Another day: no trainer controls (✓ and edits still work).
-    var live = voltraLiveDay();
+    var live = voltraLiveDay() && !(entry.dataset.voltraReps === '1' && entry.classList.contains('entry-uncommitted'));
     var ctl = btn.closest('.voltra-ctl');
     if (ctl) ctl.hidden = !live;
     if (!live) {
@@ -1076,6 +1117,7 @@ function voltraPaintAll() {
         voltraChip(entry);
         voltraPaint(entry);
     });
+    if (voltraPendingExtras().length) voltraApplyNotLoaded(true);
 }
 
 function voltraApply(state) {

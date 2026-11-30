@@ -1425,16 +1425,17 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   body:has(#barSaveError:not([hidden])) #saveStatus.error { display: none; }
 }
 
-/* Narrow phones (under 375px): a Voltra row has × , set number, two numbers,
+/* Narrow phones (under 390px): a Voltra row has × , set number, two numbers,
    Load and ✓; trimmed spacing keeps it on one line like other rows instead of
    wrapping Load and ✓ underneath. Number fields still grow with text size. */
-@media (max-width: 374.98px) {
+@media (max-width: 389.98px) {
   .workout-entry-group .entry-controls { column-gap: 4px; }
   .workout-entry-group .entry-body { column-gap: 4px; }
   .workout-entry-group .entry-num { width: max(54px, calc(2.3em + 6px)); }
   /* The weight takes "112.5" / "256.4" whole; reps stay compact. */
-  .workout-entry-group .entry-num[name="weight"] { width: max(62px, calc(3.2em + 4px)); padding-left: 4px; padding-right: 4px; }
-  .workout-entry-group .voltra-load-btn { padding: 0 5px; font-size: 0.8rem; }
+  /* (Same width as before, with less padding: the row stays on one line.) */
+  .workout-entry-group .entry-num[name="weight"] { width: max(54px, calc(2.5em + 4px)); padding-left: 2px; padding-right: 2px; }
+  .workout-entry-group .voltra-load-btn { padding: 0 4px; font-size: 0.8rem; }
   .workout-entry-group .entry-confirm-btn { margin-left: 2px; }
 }
 
