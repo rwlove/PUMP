@@ -19,6 +19,7 @@ package voltra
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -68,7 +69,14 @@ type State struct {
 	// is the whole anti-duplication guarantee now that nothing writes a
 	// second row.
 	CompletedSeq int `json:"CompletedSeq"`
+	// Boot identifies this run of PUMP. State (and CompletedSeq) is in
+	// memory only, so a restart begins again at seq 1; the browser resets its
+	// seq guard when Boot changes rather than guessing from a lower seq.
+	Boot string `json:"Boot"`
 }
+
+// bootID is fixed for the life of the process.
+var bootID = strconv.FormatInt(time.Now().UnixNano(), 36)
 
 // Recording reports whether a set may be recorded right now.
 //
@@ -114,6 +122,7 @@ const staleMsg = "sidecar stopped reporting; the trainer has released by now"
 // direct read — can observe a claim that the motor is engaged after the
 // sidecar has gone quiet.
 func corrected(s State) State {
+	s.Boot = bootID
 	now := time.Now()
 	if s.Stale(now, StaleAfter) {
 		s.Loaded = false

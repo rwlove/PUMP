@@ -60,17 +60,52 @@ function writeHeaders() {
 // parsed payloads to the given handlers ({add, update, delete, bulk} —
 // all optional — plus open/error passthroughs). Returns the EventSource.
 function subscribeSetEvents(handlers) {
-    var es = new EventSource('/api/sets/stream?client=' + encodeURIComponent(clientId()));
-    ['add', 'update', 'delete', 'bulk'].forEach(function(type) {
-        if (!handlers[type]) return;
-        es.addEventListener(type, function(ev) {
-            handlers[type](JSON.parse(ev.data));
+    return keepOpen('/api/sets/stream?client=' + encodeURIComponent(clientId()), function(es) {
+        ['add', 'update', 'delete', 'bulk'].forEach(function(type) {
+            if (!handlers[type]) return;
+            es.addEventListener(type, function(ev) {
+                handlers[type](JSON.parse(ev.data));
+            });
         });
-    });
-    if (handlers.open) es.onopen = handlers.open;
-    // EventSource auto-reconnects; the default handler is a no-op.
-    es.onerror = handlers.error || function() {};
-    return es;
+        if (handlers.open) es.onopen = handlers.open;
+        es.onerror = handlers.error || function() {};
+    }, handlers.reopen);
+}
+
+// keepOpen opens an EventSource that stays open. The browser retries a
+// dropped connection by itself, but gives up for good on a non-200 answer —
+// which is what a restarting PUMP (every deploy) gives through the gateway —
+// so a closed stream is reopened here, with backoff, and at once when the
+// network or the page comes back. attach(es) adds the listeners to each new
+// stream; reopened() runs after a reconnect so the page can catch up on what
+// it missed while the stream was down.
+function keepOpen(url, attach, reopened) {
+    var es = null, timer = null, delay = 2000, opened = false;
+    function connect() {
+        timer = null;
+        es = new EventSource(url);
+        attach(es);
+        es.addEventListener('open', function() {
+            delay = 2000;
+            if (opened && reopened) { try { reopened(); } catch (_) {} }
+            opened = true;
+        });
+        es.addEventListener('error', function() {
+            if (es.readyState === 2 /* CLOSED */) schedule();
+        });
+    }
+    function schedule() {
+        if (timer) return;
+        timer = setTimeout(connect, delay);
+        delay = Math.min(delay * 2, 30000);
+    }
+    function kick() {
+        if (es && es.readyState === 2) { clearTimeout(timer); timer = null; connect(); }
+    }
+    window.addEventListener('online', kick);
+    document.addEventListener('visibilitychange', function() { if (!document.hidden) kick(); });
+    connect();
+    return { stream: function() { return es; } };
 }
 
 // cssVar reads a CSS custom property off :root, falling back when the

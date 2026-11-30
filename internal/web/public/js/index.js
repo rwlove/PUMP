@@ -3468,8 +3468,9 @@ function addSetToGroup(last) {
     var r = (last.querySelector('input[name="reps"]') || {}).value || '';
     // The set above's numbers (what's being done today), not last
     // session's auto-fill.
+    // (The target without its " · last …" part: addExercise adds that.)
     var entry = addExercise(nameEl.value, w, r, last.dataset.exerciseColor, true, undefined,
-        { target: last.dataset.target || "", keepWeight: w !== '', keepReps: r !== '' });
+        { target: String(last.dataset.target || '').replace(/ · last [^·]*$/, ''), keepWeight: w !== '', keepReps: r !== '' });
     var reps = entry && entry.querySelector('input[name="reps"]');
     if (reps) reps.focus({preventScroll: false});
 }
@@ -3652,6 +3653,8 @@ function entryHasFocus(entry) {
 // row already in the DOM (own writes echoed back) are deduplicated by id.
 function openSetsStream() {
     subscribeSetEvents({
+    // Back after the stream was down (a PUMP restart): read the day again.
+    reopen: function() { if (window._autoLog && today) syncDayFromServer(today); },
     add: function(e) {
         if (!e.set || e.date !== today) return;
         if (findEntryByServerId(e.id)) return; // already present (our own write echoed back)

@@ -29,6 +29,7 @@ var _voltraState = {ArmedSetID: 0, WantLoad: false, Loaded: false, Error: '', Co
 // (Matched on seq, set and reps together: the server's seq restarts at 1
 // after a restart, so a bare "seq <= last" would ignore every later set.)
 var _voltraLastSeq = 0;
+var _voltraBoot = '';
 function voltraLastApplied() {
     try { return JSON.parse(voltraLoad('pumpVoltraLastApplied') || 'null'); } catch (_) { return null; }
 }
@@ -219,10 +220,15 @@ function voltraEntryBySetId(sid) {
 // set. Nothing here creates a row — the set the athlete already has is updated.
 function voltraMaybeApplyCompletion(state) {
     var seq = state.CompletedSeq || 0;
-    if (!seq) return;
-    // A lower seq than this page has seen: PUMP restarted (its count starts
-    // again), so this is a new set, not an old one.
-    if (seq < _voltraLastSeq) _voltraLastSeq = 0;
+    // No completion yet in this run of PUMP: after the page has seen one,
+    // that's a restart (a running PUMP's count never goes back to 0).
+    if (!seq) { if (_voltraLastSeq > 0) _voltraLastSeq = 0; if (state.Boot) _voltraBoot = state.Boot; return; }
+    // A new run of PUMP (it restarted; its count starts again at 1): the
+    // page's guard starts again too.
+    if (state.Boot && state.Boot !== _voltraBoot) {
+        if (_voltraBoot) _voltraLastSeq = 0;
+        _voltraBoot = state.Boot;
+    }
     if (seq <= _voltraLastSeq) return;
     // Sets the trainer recorded while this page wasn't listening (a locked
     // phone) come through as a jump: only the last one's reps are here.
@@ -234,14 +240,14 @@ function voltraMaybeApplyCompletion(state) {
     var sid0 = state.CompletedSetID || 0;
     var la = voltraLastApplied();
     // Already applied (this device, or another tab of it): the set is done.
-    if (la && la.seq === seq && la.sid === sid0 && la.reps === state.CompletedReps) { voltraDoneAdd(sid0); return; }
+    if (la && la.seq === seq && la.sid === sid0 && la.reps === state.CompletedReps && (la.boot || '') === (state.Boot || '')) { voltraDoneAdd(sid0); return; }
     // The first report a page sees, for a set already saved from the trainer
     // (another device, or a page without storage, applied it): that's the
     // server's last report, not a new set — never written over the set
     // (Rob may have corrected it since).
     var set0 = (window._allSets || []).find(function(x) { return x.ID === sid0; });
     if (firstSeen && set0 && set0.Source === 'voltra') { voltraDoneAdd(sid0); return; }
-    voltraStore('pumpVoltraLastApplied', JSON.stringify({ seq: seq, sid: sid0, reps: state.CompletedReps }));
+    voltraStore('pumpVoltraLastApplied', JSON.stringify({ seq: seq, sid: sid0, reps: state.CompletedReps, boot: state.Boot || '' }));
 
     var entry = voltraEntryBySetId(state.CompletedSetID || 0);
     // The set the trainer was loaded on was removed (deleted, or in its Undo
@@ -288,8 +294,9 @@ function voltraMaybeApplyCompletion(state) {
     // This set already has the trainer's reps: the trainer stayed loaded and
     // recorded another set on it. That one goes to the next set (a
     // suggestion to ✓), never over the set already done.
-    if (missed > 0) voltraMissedNote(entry, missed);
-    if (voltraDoneHas(sidD)) { voltraExtraSet(entry, state.CompletedReps, state.WeightLb); return; }
+    var extraFollows = voltraDoneHas(sidD);
+    if (missed > 0) voltraMissedNote(entry, missed, extraFollows);
+    if (extraFollows) { voltraExtraSet(entry, state.CompletedReps, state.WeightLb); return; }
     voltraDoneAdd(sidD);
 
     var repsInput = entry.querySelector('input[name="reps"]');
@@ -389,8 +396,10 @@ function voltraRecordedForGone(gone, reps, weight) {
 
 // voltraMissedNote says that sets the trainer recorded didn't reach this
 // page (it only gets the latest), so Rob can add them.
-function voltraMissedNote(entry, n) {
-    voltraStickyNote(entry, (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page while it was away (only the latest did). Add ' + (n === 1 ? 'it' : 'them') + ' with + Add set.');
+function voltraMissedNote(entry, n, quiet) {
+    // (Quiet when another note follows at once: it's said with that one.)
+    if (quiet) _voltraSayFirst = (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page.';
+    voltraStickyNote(entry, (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page while it was away (only the latest did). Add ' + (n === 1 ? 'it' : 'them') + ' with + Add set.', quiet);
 }
 
 // Extra sets the trainer recorded while their day wasn't shown, applied
@@ -973,9 +982,13 @@ function voltraStickyNote(entry, msg, quiet) {
     };
     entry.addEventListener('input', drop);
     if (quiet) return;
+    // A message held back to be said together with this one goes first.
+    var say = _voltraSayFirst ? _voltraSayFirst + ' ' + msg : msg;
+    _voltraSayFirst = '';
     var live = document.getElementById('reorderStatus');
-    if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = msg; }); }
+    if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = say; }); }
 }
+var _voltraSayFirst = '';
 
 // Sets a Load logged without loading the trainer (its row was redrawn while
 // it saved), by set id: the row keeps saying so across redraws until Load is
@@ -1251,10 +1264,13 @@ function voltraInit() {
     fetch('/api/voltra/state').then(function(r) { return r.json(); })
         .then(voltraApply).catch(function() {});
 
-    var es = new EventSource('/api/voltra/stream');
-    es.addEventListener('state', function(ev) {
-        try { voltraApply(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
+    // Kept open across PUMP restarts (keepOpen); after a reconnect the state
+    // is read again (the stream re-sends it too).
+    return keepOpen('/api/voltra/stream', function(es) {
+        es.addEventListener('state', function(ev) {
+            try { voltraApply(JSON.parse(ev.data)); } catch (e) { /* ignore */ }
+        });
+    }, function() {
+        fetch('/api/voltra/state').then(function(r) { return r.json(); }).then(voltraApply).catch(function() {});
     });
-    es.onerror = function() {}; // EventSource reconnects on its own
-    return es;
 }
