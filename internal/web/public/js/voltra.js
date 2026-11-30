@@ -30,7 +30,17 @@ var _voltraState = {ArmedSetID: 0, WantLoad: false, Loaded: false, Error: '', Co
 // after a restart, so a bare "seq <= last" would ignore every later set.)
 var _voltraLastSeq = 0;
 function voltraLastApplied() {
-    try { return JSON.parse(window.localStorage.getItem('pumpVoltraLastApplied') || 'null'); } catch (_) { return null; }
+    try { return JSON.parse(voltraLoad('pumpVoltraLastApplied') || 'null'); } catch (_) { return null; }
+}
+// Device storage shared by this device's tabs, with the session's as a
+// fallback when it's blocked.
+function voltraLoad(k) {
+    try { var v = window.localStorage.getItem(k); if (v != null) return v; } catch (_) {}
+    try { return window.sessionStorage.getItem(k); } catch (_) { return null; }
+}
+function voltraStore(k, v) {
+    try { window.localStorage.setItem(k, v); return; } catch (_) {}
+    try { window.sessionStorage.setItem(k, v); } catch (_) {}
 }
 
 // voltraFlagged reports whether an exercise is performed on the trainer.
@@ -215,12 +225,21 @@ function voltraMaybeApplyCompletion(state) {
     // Sets the trainer recorded while this page wasn't listening (a locked
     // phone) come through as a jump: only the last one's reps are here.
     var missed = _voltraLastSeq > 0 ? seq - _voltraLastSeq - 1 : 0;
+    var firstSeen = _voltraLastSeq === 0;
     // Mark applied before doing the work: even if the arm below round-trips and
     // re-delivers this same state, the guard above now rejects it.
     _voltraLastSeq = seq;
+    var sid0 = state.CompletedSetID || 0;
     var la = voltraLastApplied();
-    if (la && la.seq === seq && la.sid === (state.CompletedSetID || 0) && la.reps === state.CompletedReps) return;
-    try { window.localStorage.setItem('pumpVoltraLastApplied', JSON.stringify({ seq: seq, sid: state.CompletedSetID || 0, reps: state.CompletedReps })); } catch (_) {}
+    // Already applied (this device, or another tab of it): the set is done.
+    if (la && la.seq === seq && la.sid === sid0 && la.reps === state.CompletedReps) { voltraDoneAdd(sid0); return; }
+    // The first report a page sees, for a set already saved from the trainer
+    // (another device, or a page without storage, applied it): that's the
+    // server's last report, not a new set — never written over the set
+    // (Rob may have corrected it since).
+    var set0 = (window._allSets || []).find(function(x) { return x.ID === sid0; });
+    if (firstSeen && set0 && set0.Source === 'voltra') { voltraDoneAdd(sid0); return; }
+    voltraStore('pumpVoltraLastApplied', JSON.stringify({ seq: seq, sid: sid0, reps: state.CompletedReps }));
 
     var entry = voltraEntryBySetId(state.CompletedSetID || 0);
     // Reps are only written into a set on the day being trained: a set on
@@ -274,7 +293,7 @@ function voltraMaybeApplyCompletion(state) {
 
 // Sets the trainer has already reported reps for (kept across reloads).
 function voltraDoneList() {
-    try { return JSON.parse(window.sessionStorage.getItem('pumpVoltraDone') || '[]') || []; } catch (_) { return []; }
+    try { return JSON.parse(voltraLoad('pumpVoltraDone') || '[]') || []; } catch (_) { return []; }
 }
 function voltraDoneHas(id) { return !!id && voltraDoneList().indexOf(Number(id)) !== -1; }
 function voltraDoneAdd(id) {
@@ -282,7 +301,7 @@ function voltraDoneAdd(id) {
     var a = voltraDoneList();
     if (a.indexOf(Number(id)) !== -1) return;
     a.push(Number(id));
-    try { window.sessionStorage.setItem('pumpVoltraDone', JSON.stringify(a.slice(-200))); } catch (_) {}
+    voltraStore('pumpVoltraDone', JSON.stringify(a.slice(-200)));
 }
 
 // voltraExtraSet puts reps the trainer recorded on an already-finished set
@@ -314,6 +333,7 @@ function voltraExtraSet(entry, reps, weight) {
     // A set already done: ✓ logs it; Load isn't offered on it (it would arm
     // a finished set).
     next.dataset.voltraReps = '1';
+    next.dataset.voltraRepsN = String(reps);
     next.dataset.source = 'voltra';
     voltraPaint(next);
     if (typeof persistUncommittedPrefills === 'function') persistUncommittedPrefills();

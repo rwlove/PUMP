@@ -2843,6 +2843,7 @@ function persistUncommittedPrefills() {
             leaveOff:    entry.dataset.leaveOff === '1' || undefined,
             // Holds a set the trainer recorded (✓ logs it; no Load).
             voltraReps:  entry.dataset.voltraReps === '1' || undefined,
+            voltraRepsN: entry.dataset.voltraRepsN || undefined,
             // Its save was out when this was written (see the reload check
             // in restoreUncommittedPrefills).
             saving:      entry.dataset.saving === 'true' || entry.dataset.wasSaving === '1' || undefined,
@@ -2897,7 +2898,10 @@ function restoreUncommittedPrefills(date) {
             el.dataset.voltraReps = '1';
             el.dataset.source = 'voltra';
             if (typeof voltraPaint === 'function') voltraPaint(el);
-            if (typeof voltraStickyNote === 'function') voltraStickyNote(el, 'The trainer recorded another set: ' + p.reps + ' reps at ' + p.weight + ' lb. Tap ✓ to log it.', true);
+            if (p.voltraRepsN) el.dataset.voltraRepsN = p.voltraRepsN;
+            // (Its note only while the reps are still the trainer's count.)
+            if (typeof voltraStickyNote === 'function' && (!p.voltraRepsN || String(p.reps) === String(p.voltraRepsN)))
+                voltraStickyNote(el, 'The trainer recorded another set: ' + p.reps + ' reps at ' + p.weight + ' lb. Tap ✓ to log it.', true);
         }
         if (p.pid && el) {
             el.dataset.pid = p.pid;

@@ -1136,12 +1136,20 @@
     // Each unlogged suggestion left off is "planned" if a line still owes a
     // set of its exercise (or that line's alternative), else "suggested".
     var planned = 0;
-    document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-saving="true"])').forEach(function(r) {
-      if (r.dataset.touched === 'true' && !r.classList.contains('entry-save-failed')) return;
+    var claim = function(r) {
       var nm = (r.querySelector('input[name="name"]') || {}).value || '';
       for (var i = 0; i < items.length; i++) {
         if (left[i] > 0 && (items[i].ExerciseName === nm || items[i].AltExerciseName === nm)) { left[i]--; planned++; return; }
       }
+    };
+    document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted:not([data-saving="true"])').forEach(function(r) {
+      if (r.dataset.touched === 'true' && !r.classList.contains('entry-save-failed')) return;
+      claim(r);
+    });
+    // A set being taken back is left off too, against its own plan line.
+    document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').forEach(function(r) {
+      var sid = r.dataset.setId;
+      if (sid && typeof _failedDeletes === 'object' && _failedDeletes[sid] && _failedDeletes[sid].kind === 'load') claim(r);
     });
     planned = Math.min(planned, n);
     var other = n - planned;
