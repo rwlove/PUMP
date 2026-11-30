@@ -212,11 +212,9 @@ func Arm(setID int, weightLb string) State {
 	})
 }
 
-// Disarm stops recording and asks for the load to be dropped.
-func Disarm() State { return DisarmIf(0) }
-
-// DisarmIf disarms only while setID is still the armed set (0 = whichever
-// is armed), so a late release of a deleted set can't drop the next one.
+// DisarmIf stops recording and asks for the load to be dropped. It acts
+// only while setID is still the armed set (0 = whichever is armed), so a
+// late release of a deleted set can't drop the next one.
 func DisarmIf(setID int) State {
 	return mutate(func(s *State) {
 		if setID != 0 && s.ArmedSetID != setID {

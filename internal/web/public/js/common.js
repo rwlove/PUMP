@@ -58,9 +58,9 @@ function writeHeaders() {
 
 // subscribeSetEvents opens the set-lifecycle SSE stream and dispatches
 // parsed payloads to the given handlers ({add, update, delete, bulk} —
-// all optional — plus open/error passthroughs). Returns the EventSource.
+// all optional — plus open/error passthroughs). The stream reopens itself (keepOpen).
 function subscribeSetEvents(handlers) {
-    return keepOpen('/api/sets/stream?client=' + encodeURIComponent(clientId()), function(es) {
+    keepOpen('/api/sets/stream?client=' + encodeURIComponent(clientId()), function(es) {
         ['add', 'update', 'delete', 'bulk'].forEach(function(type) {
             if (!handlers[type]) return;
             es.addEventListener(type, function(ev) {
@@ -106,7 +106,6 @@ function keepOpen(url, attach, reopened) {
     (window._keepOpenKicks = window._keepOpenKicks || []).push(kick);
     document.addEventListener('visibilitychange', function() { if (!document.hidden) kick(); });
     connect();
-    return { stream: function() { return es; } };
 }
 
 // cssVar reads a CSS custom property off :root, falling back when the

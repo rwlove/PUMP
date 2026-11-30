@@ -83,7 +83,7 @@ func TestDisarmClearsEverything(t *testing.T) {
 	SetWantLoad(true)
 	Report(true, "")
 
-	s := Disarm()
+	s := DisarmIf(0)
 	if s.ArmedSetID != 0 || s.Loaded || s.WantLoad || s.Recording() {
 		t.Errorf("disarm left state behind: %+v", s)
 	}
