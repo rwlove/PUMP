@@ -367,6 +367,7 @@ function voltraToggleLoad(entry) {
     }
     var staleNote = entry.querySelector('.voltra-note');
     if (staleNote) staleNote.remove();
+    if (sidNow) delete _voltraNotLoaded[String(sidNow)];
     // This tap's own blur just rounded a typed fraction: show the whole-pound
     // number and let the next tap load it, rather than loading a weight Rob
     // didn't type without asking.
@@ -392,6 +393,7 @@ function voltraToggleLoad(entry) {
         // first LOAD (a strong statement of intent to perform the set), then this
         // runs again with the new id. In-flight commit → "saving…"; next tap works.
         var numsAtTap = typeof rowNums === 'function' ? rowNums(entry) : '';
+        entry.dataset.loadIntent = '1';
         voltraEnsurePersisted(entry).then(function() {
             // Redrawn while it saved (a day change and back): the save's
             // result lands on the current row, and the trainer is left alone
@@ -401,7 +403,9 @@ function voltraToggleLoad(entry) {
             // blanked): the set is logged, but the trainer isn't loaded with
             // a weight that wasn't tapped. Load again loads it.
             if (voltraSetId(entry) && typeof rowNums === 'function' && rowNums(entry) !== numsAtTap) {
-                voltraStickyNote(entry, 'Changed while saving, so the trainer wasn\'t loaded. Tap Load to put ' + voltraWeight(entry) + ' lb on it.');
+                voltraStickyNote(entry, voltraWeight(entry) === ''
+                    ? 'Changed while saving, so the trainer wasn\'t loaded. Enter the weight, then tap Load.'
+                    : 'Changed while saving, so the trainer wasn\'t loaded. Tap Load to put ' + voltraWeight(entry) + ' lb on it.');
                 return;
             }
             if (voltraSetId(entry)) {
@@ -712,17 +716,39 @@ function voltraFailureWhy(e, wantLoad) {
 // voltraStickyNote is a plain note on the row that stays until Load is
 // tapped again (voltraToggleLoad clears it) or the row is edited, and is
 // announced once.
-function voltraStickyNote(entry, msg) {
+function voltraStickyNote(entry, msg, quiet) {
     var old = entry.querySelector('.voltra-note');
     if (old) old.remove();
     var note = document.createElement('div');
     note.className = 'voltra-note small text-body-secondary';
     note.textContent = msg;
     (entry.querySelector('.entry-body') || entry).appendChild(note);
-    var drop = function() { if (note.parentNode) note.remove(); entry.removeEventListener('input', drop); };
+    var drop = function() {
+        if (note.parentNode) note.remove();
+        entry.removeEventListener('input', drop);
+        if (entry.dataset.setId) delete _voltraNotLoaded[entry.dataset.setId];
+    };
     entry.addEventListener('input', drop);
+    if (quiet) return;
     var live = document.getElementById('reorderStatus');
     if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = msg; }); }
+}
+
+// Sets a Load logged without loading the trainer (its row was redrawn while
+// it saved), by set id: the row keeps saying so across redraws until Load is
+// tapped on it or it's edited.
+var _voltraNotLoaded = {};
+function voltraNoteNotLoaded(id) {
+    _voltraNotLoaded[String(id)] = true;
+    voltraApplyNotLoaded(false);
+}
+function voltraApplyNotLoaded(quiet) {
+    Object.keys(_voltraNotLoaded).forEach(function(id) {
+        var row = typeof rowBySetId === 'function' ? rowBySetId(id) : null;
+        if (!row || row.querySelector('.voltra-note')) return;
+        var w = (row.querySelector('input[name="weight"]') || {}).value || '';
+        voltraStickyNote(row, 'Logged, but the trainer wasn\'t loaded. Tap Load to put ' + w + ' lb on it.', quiet);
+    });
 }
 
 function voltraMarkFailed(entry, text, retry, undoable) {

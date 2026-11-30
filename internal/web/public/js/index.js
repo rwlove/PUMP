@@ -1233,6 +1233,34 @@ function addExercise(name, weight, reps, color, fromPicker, note, meta) {
     return entry;
 }
 
+// pickExercise adds an exercise from the list and says so where the tap was:
+// the new row is in the log (often off screen on a phone, above the list),
+// so the list item shows "Added" for a moment and the add is announced.
+function pickExercise(btn, name, weight, reps, color) {
+    var entry = addExercise(name, weight, reps, color, true);
+    if (!entry) return entry;
+    var grp = entry.closest('.workout-entry-group');
+    var n = grp ? grp.querySelectorAll('.workout-entry').length : 1;
+    var msg = 'Added ' + name + (n > 1 ? ', set ' + n : '') + ' to the log.';
+    var live = document.getElementById('reorderStatus');
+    if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = msg; }); }
+    var item = btn && btn.closest('.exercise-item');
+    if (item) {
+        var tag = item.querySelector('.ex-added');
+        if (!tag) {
+            tag = document.createElement('span');
+            tag.className = 'ex-added';
+            tag.setAttribute('aria-hidden', 'true');
+            var nameBtn = item.querySelector('.ex-name-btn');
+            if (nameBtn) nameBtn.after(tag); else item.appendChild(tag);
+        }
+        tag.innerHTML = '<i class="bi bi-check2" aria-hidden="true"></i>' + (n > 1 ? 'Set ' + n + ' added' : 'Added');
+        clearTimeout(tag._t);
+        tag._t = setTimeout(function() { tag.remove(); }, 2500);
+    }
+    return entry;
+}
+
 // removeEntryWithUndo takes a row out of the log at once and offers Undo in a
 // toast. The irreversible part waits for the toast to lapse:
 //  - an autolog row already on the server is DELETEd only then (and on
@@ -1879,7 +1907,10 @@ function updateGroupDrag() {
     var centre = d.mids[d.from] + dy;
     var to = 0;
     for (var i = 0; i < d.groups.length; i++) {
-        if (i !== d.from && d.mids[i] < centre) to++;
+        // A bar is passed once the centre reaches its middle. Going down the
+        // centre is clamped to exactly the last middle, so that one counts
+        // on equality (or the last slot could never be reached).
+        if (i !== d.from && (i > d.from ? d.mids[i] <= centre : d.mids[i] < centre)) to++;
     }
     d.group.style.transform = 'translateY(' + dy + 'px)';
     if (to === d.to) return;
@@ -2229,11 +2260,13 @@ function commitUncommittedEntry(entry) {
     // same row twice. Leave it; the in-flight one wins.
     if (entry.dataset.saving === 'true') return Promise.resolve();
     entry.dataset.saving = 'true';
+    entry.setAttribute('aria-busy', 'true');
     // A day change while this is out redraws the log: the row is stored as a
     // suggestion and drawn again as a new element. The token (kept in the
     // store) lets the reply land on whichever copy of the row is current, or
     // on the stored suggestion when its day isn't shown.
     delete entry.dataset.wasSaving;
+    delete entry.dataset.leaveOff;
     if (!entry.dataset.pid) entry.dataset.pid = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     var pid = entry.dataset.pid, day = today;
     _createsInFlight[pid] = true;
@@ -2296,6 +2329,9 @@ function commitUncommittedEntry(entry) {
             // corrected while it was out are kept as an edit to send.
             var stored = readStoredPrefills(day);
             var mine = stored.filter(function(p) { return p.pid === pid; })[0];
+            // A Load that landed while its day wasn't shown: logged, trainer
+            // not loaded; its row says so when the day is shown again.
+            if (mine && mine.loadIntent && typeof voltraNoteNotLoaded === 'function') voltraNoteNotLoaded(out.id);
             if (mine && [mine.weight, mine.reps, mine.addedWeight || ''].join('|') !== sentNums) {
                 sendOffscreenEdit(day, out.id, body, mine);
             }
@@ -2309,6 +2345,10 @@ function commitUncommittedEntry(entry) {
         cur.dataset.saving = 'false';
         markEntryCommitted(cur);
         clearEntryFailed(cur);
+        // A Load whose row was redrawn while it saved: logged, but the
+        // trainer is left alone, and the row says so.
+        if (cur !== entry && cur.dataset.loadIntent === '1' && typeof voltraNoteNotLoaded === 'function') voltraNoteNotLoaded(out.id);
+        delete cur.dataset.loadIntent; delete entry.dataset.loadIntent;
         // Numbers corrected while it was saving go out as an edit, rather
         // than the row showing them over the saved ones.
         if (rowNums(cur) !== sentNums) {
@@ -2355,6 +2395,9 @@ function commitUncommittedEntry(entry) {
         markEntryFailed(cur, function() { return commitUncommittedEntry(cur); }, err);
     }).finally(function() {
         entry.dataset.saving = 'false';
+        entry.removeAttribute('aria-busy');
+        var curF = document.querySelector('#todayEx .workout-entry[data-pid="' + pid + '"]');
+        if (curF) curF.removeAttribute('aria-busy');
     });
     _createsInFlight[pid] = req;
     return req;
@@ -2377,10 +2420,11 @@ function sendOffscreenEdit(day, sid, sent, mine) {
     // Blank or invalid (the same rules as an edit on screen): kept for the
     // day, unsent, and named on the day shown; its row asks for the number
     // when that day is shown again. A blank weight would save as 0 lb.
-    var bw = sent.AddedWeight !== undefined;
+    // (A blank weight is allowed only for a set saved at 0, as on screen.)
+    var wasZero = !(Number(sent.Weight) > 0);
     var r = mine.reps, w = mine.weight;
     var bad = (r === '' || r == null || isNaN(+r) || +r < 0) ? 'Enter the reps to save this change.'
-        : ((!bw && (w === '' || w == null)) || isNaN(+(w || 0)) || +(w || 0) < 0) ? 'Enter the weight to save this change.' : '';
+        : (((w === '' || w == null) && !wasZero) || isNaN(+(w || 0)) || +(w || 0) < 0) ? 'Enter the weight to save this change.' : '';
     fe[sid] = { weight: w, reps: r, added: mine.addedWeight, msg: bad };
     writeFailedEdits(day, fe);
     if (bad) {
@@ -2496,17 +2540,14 @@ function deleteSetByIdShown(id, name, day) {
     var check = function() {
         var shown = (document.getElementById('formDate') || {}).value || '';
         if (!(_failedDeletes[String(id)] && shown === day && !rowBySetId(id))) return;
-        // Not under a number being typed: redrawn once focus leaves the log.
-        var log = document.getElementById('todayEx');
-        if (log && log.contains(document.activeElement)) {
-            var later = function() {
-                setTimeout(function() { if (!log.contains(document.activeElement)) { log.removeEventListener('focusout', later); check(); } }, 700);
-            };
-            log.addEventListener('focusout', later);
-            return;
-        }
-        persistUncommittedPrefills();
-        setFormContent(window._allSets, day);
+        // The set is drawn back in (no redraw, so nothing being typed is
+        // lost), marked "not deleted" with its Retry.
+        var st = (window._allSets || []).find(function(x) { return String(x.ID) === String(id); });
+        if (!st) return;
+        addExercise(st.Name, st.Weight, st.Reps, st.WorkoutColor, false, st.Note,
+            { id: st.ID, source: st.Source, pending: st.Pending, confidence: st.Confidence, addedWeight: st.AddedWeight });
+        afterEntriesChanged();
+        syncFailedDeletes();
     };
     return deleteSetById(id, { name: name, day: day }).then(check, check);
 }
@@ -2641,6 +2682,8 @@ function persistUncommittedPrefills() {
             target:      entry.dataset.target || '',
             flushing:    entry.dataset.flushing === 'true',
             pid:         entry.dataset.pid || undefined,
+            // Its save was a Voltra Load (the trainer is loaded after it).
+            loadIntent:  entry.dataset.loadIntent === '1' || undefined,
             // Its save was out when this was written (see the reload check
             // in restoreUncommittedPrefills).
             saving:      entry.dataset.saving === 'true' || entry.dataset.wasSaving === '1' || undefined,
@@ -2688,10 +2731,11 @@ function restoreUncommittedPrefills(date) {
         // (this draw may be the page's own), it's checked again then.
         if (recheck && el) { el.dataset.wasSaving = '1'; el.dataset.baseMax = p.baseMax || '0'; }
         recheck = false;
+        if (p.loadIntent && el) el.dataset.loadIntent = '1';
         if (p.pid && el) {
             el.dataset.pid = p.pid;
             // Its save is still out: a second ✓ would log it twice.
-            if (_createsInFlight[p.pid]) el.dataset.saving = 'true';
+            if (_createsInFlight[p.pid]) { el.dataset.saving = 'true'; el.setAttribute('aria-busy', 'true'); }
         }
         if (p.failed && el) {
             markEntryFailed(el, function() { return commitUncommittedEntry(el); },
@@ -2734,6 +2778,8 @@ function flushTouchedUncommitted() {
     var toCommit = [];
     rows.forEach(function(entry) {
         if (entry.dataset.setId) return; // already committed
+        // Left off by "Complete without the unsaved set": not sent again.
+        if (entry.dataset.leaveOff === '1') return;
         // Recorded in the prefill store before the POST goes out: if the page
         // is left before the response, the restore knows this row may already
         // be on the server (see restoreUncommittedPrefills).
@@ -3357,6 +3403,7 @@ function setFormContent(sets, date) {
     // A "Saving…" left from the day before is re-derived for this one (it
     // stays while writes are still out).
     settleSaveStatus();
+    if (typeof voltraApplyNotLoaded === 'function') voltraApplyNotLoaded(true);
 }
 
 // groupSetsByExercise returns the day's sets reordered so every set of one

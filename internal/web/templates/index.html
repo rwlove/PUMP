@@ -80,13 +80,13 @@
       <div class="modal-body">
         <form action="/feedback/" method="post" class="d-flex flex-column gap-3" id="feedbackForm">
           <div>
-            <label class="form-label small text-body-secondary mb-1" for="feedbackRpe">Today's session RPE (6–10)</label>
+            <label class="form-label small text-body-secondary mb-1" for="feedbackRpe" id="feedbackRpeLabel">Today's session RPE (6–10)</label>
             <input name="rpe" id="feedbackRpe" type="number" step="0.5" min="6" max="10" class="form-control rounded-3"
               placeholder="How hard? Leave blank to skip">
             <input name="rpe_date" type="hidden" id="feedbackRpeDate">
           </div>
           <div>
-            <label class="form-label small text-body-secondary mb-1" for="feedbackSoreness">Yesterday's soreness / irritation (0–3)</label>
+            <label class="form-label small text-body-secondary mb-1" for="feedbackSoreness" id="feedbackSoreLabel">Yesterday's soreness / irritation (0–3)</label>
             <input name="soreness" id="feedbackSoreness" type="number" step="1" min="0" max="3" class="form-control rounded-3"
               placeholder="0 none to 3 marked. Leave blank to skip">
             <input name="soreness_date" type="hidden" id="feedbackSoreDate">
@@ -275,7 +275,7 @@
             <div class="exercise-item" data-name="{{ .Name }}" data-group="{{ .Group }}" style="display:none;">
               <div class="ex-color-dot" style="background-color:{{ .Color }};" aria-hidden="true"></div>
               <button type="button" class="ex-name-btn"
-                onclick='addExercise("{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}", true)'
+                onclick='pickExercise(this, "{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}")'
                 title="Add {{ .Name }} to today">{{ .Name }}</button>
               <div class="ex-icon-group">
                 <button type="button" class="ex-icon-btn" title="Details" aria-label="Details for {{ .Name }}"
@@ -283,7 +283,7 @@
                   <i class="bi bi-info-circle" aria-hidden="true"></i>
                 </button>
                 <button type="button" class="ex-icon-btn ex-plus-btn"
-                  onclick='addExercise("{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}", true)'
+                  onclick='pickExercise(this, "{{ .Name }}", "{{ .Weight }}", "{{ .Reps }}", "{{ .Color }}")'
                   title="Add" aria-label="Add {{ .Name }} to today">
                   <i class="bi bi-plus-lg" aria-hidden="true"></i>
                 </button>
@@ -506,6 +506,11 @@
   }
   function markCompleteQueue() {
     if (!window._queue || !window._activeSessionID) return;
+    // Only a day whose Mark complete is offered: not a future day, not one
+    // already completed (its button is hidden or gone).
+    var mcBtn0 = document.getElementById('markCompleteBtn');
+    var shown0 = (document.getElementById('formDate') || {}).value || '';
+    if (!mcBtn0 || mcBtn0.hidden || (shown0 && shown0 > localDateStr(new Date())) || (shown0 && completionForDate(shown0))) return;
     // Edited suggestions with a blank or invalid number can't be logged as
     // shown: ask for the number first instead of completing without them.
     var needNum = Array.prototype.filter.call(
@@ -542,7 +547,8 @@
     // is completed (otherwise the numbers you typed would be lost); say so.
     var edited = Array.prototype.filter.call(
       document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted[data-touched="true"]'),
-      function(e) { return !e.dataset.setId; });
+      // (A failed one is counted as failed, below, not as "will be logged".)
+      function(e) { return !e.dataset.setId && !e.classList.contains('entry-save-failed'); });
     var editedTxt = edited.map(function(e) {
       var n = (e.querySelector('.entry-name') || {}).textContent || 'set';
       var w = (e.querySelector('input[name="weight"]') || {}).value, r = (e.querySelector('input[name="reps"]') || {}).value;
@@ -586,7 +592,11 @@
       // to another day, what the dialog described isn't on screen, so stop.
       // (The page can't change day under the open dialog: the calendar
       // follow and the date controls wait for it to close.)
-      if (ok) doMarkComplete(mcDate, mcSession);
+      if (!ok) return;
+      // "Complete without the unsaved set": the sets that failed are left
+      // off as chosen, not sent again by the flush or stopped on.
+      document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted.entry-save-failed').forEach(function(e) { e.dataset.leaveOff = '1'; });
+      doMarkComplete(mcDate, mcSession);
     });
   }
   // doMarkComplete completes `date` for `sessionID`. Both are fixed when Mark
@@ -596,6 +606,12 @@
     // Busy until the reload (or the failure): the button can't be pressed
     // twice and the header says what's happening.
     var mcb = document.getElementById('markCompleteBtn');
+    // Focus would fall to the page when the button is disabled: it waits on
+    // the log's title (the stop moves it on to Retry).
+    if (mcb && (document.activeElement === mcb || document.activeElement === document.body)) {
+      var lt = document.getElementById('workoutLogTitle');
+      if (lt) { lt.setAttribute('tabindex', '-1'); lt.focus({ preventScroll: true }); }
+    }
     if (mcb) { mcb.disabled = true; mcb.textContent = 'Completing…'; }
     saveStatus('saving', 'Completing…');
     window._completing = true;
@@ -628,13 +644,18 @@
       if (mcb) { mcb.disabled = false; mcb.textContent = 'Mark complete → ' + (mcb.getAttribute('data-next') || ''); }
       saveStatus('error', 'Plan didn\'t advance', err);
       var t = document.querySelector('#saveErrorBanner .save-error-text');
-      // (Only claimed when there are logged sets to speak of.)
-      var nLogged = document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length;
+      // (Only claimed when the day being completed has logged sets.)
+      var shownS = (document.getElementById('formDate') || {}).value || '';
+      var nLogged = shownS === date
+        ? document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length
+        : (window._allSets || []).filter(function(x) { return x.Date === date; }).length;
       if (t) t.textContent = fmtDate(date) + ' wasn\'t marked complete and the plan didn\'t advance. ' + why + (nLogged ? ' Your logged sets are saved.' : '');
-      setRetryAction(viaDialog ? function() { markCompleteQueue(); } : function() { doMarkComplete(date, sessionID); });
+      // A Retry asks again about that day: from another day it goes back to
+      // it first, so it never completes the day that happens to be shown.
+      setRetryAction(viaDialog ? function() { retryCompleteOn(date); } : function() { doMarkComplete(date, sessionID); });
       // The disabled button had focus (it fell to the page): it goes to Retry.
       var ae = document.activeElement;
-      if (!ae || ae === document.body || ae === mcb) {
+      if (!ae || ae === document.body || ae === mcb || (ae && ae.id === 'workoutLogTitle')) {
         var rb = document.querySelector('#saveErrorBanner .entry-error-retry');
         if (rb && !document.getElementById('saveErrorBanner').hidden) rb.focus({ preventScroll: false });
       }
@@ -680,8 +701,11 @@
           var tt = document.querySelector('#saveErrorBanner .save-error-text');
           var bn = document.getElementById('saveErrorBanner');
           if (!tt || !bn || bn.hidden || tt.textContent !== stopText) return;
-          var bad = Array.prototype.filter.call(document.querySelectorAll('#todayEx .workout-entry.entry-save-failed'),
-            function(e) { return e.dataset.pid && still.indexOf(e.dataset.pid) !== -1; }).length;
+          var shownF = (document.getElementById('formDate') || {}).value || '';
+          var bad = shownF === date
+            ? Array.prototype.filter.call(document.querySelectorAll('#todayEx .workout-entry.entry-save-failed'),
+                function(e) { return e.dataset.pid && still.indexOf(e.dataset.pid) !== -1; }).length
+            : readStoredPrefills(date).filter(function(p) { return p.failed && p.pid && still.indexOf(p.pid) !== -1; }).length;
           var whyN = bad ? (bad === 1 ? '1 set didn\'t save; retry it, then mark complete.' : bad + ' sets didn\'t save; retry them, then mark complete.')
                          : (still.length === 1 ? 'That set has saved now; Retry to mark the day complete.' : 'Those sets have saved now; Retry to mark the day complete.');
           stopped(whyN, null, true);
@@ -699,7 +723,7 @@
       var unsaved = Array.prototype.filter.call(
         document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted.entry-save-failed'),
         function(e) {
-          return !e.dataset.setId && !newSetProblem(e) &&
+          return !e.dataset.setId && !newSetProblem(e) && e.dataset.leaveOff !== '1' &&
             (e.dataset.touched === 'true' || (e.dataset.pid && waited.indexOf(e.dataset.pid) !== -1));
         });
       // Another day is shown by now: the day being completed is read from
@@ -749,6 +773,29 @@
     Promise.race([Promise.all([retryDeletes, flush]).catch(function() {}), cap])
       .then(function() { return waitCreates(deadline); })
       .then(guarded, guarded);
+  }
+  // focusLogTitleSoon: after a menu action the menu closes and focus would
+  // fall to the page; it lands on the log's title, as Start plan's does.
+  function focusLogTitleSoon() {
+    setTimeout(function() {
+      var ae = document.activeElement;
+      if (ae && ae !== document.body && !ae.closest('.dropdown-menu')) return;
+      var h = document.getElementById('workoutLogTitle');
+      if (h) { h.setAttribute('tabindex', '-1'); h.focus({ preventScroll: true }); }
+    }, 0);
+  }
+  // retryCompleteOn re-opens Mark complete for `date`, going back to that day
+  // first when another is shown (and waiting for it to be drawn).
+  function retryCompleteOn(date) {
+    var shown = (document.getElementById('formDate') || {}).value || '';
+    if (shown === date) { markCompleteQueue(); return; }
+    navigateToDate(date);
+    var tries = 0;
+    (function when() {
+      var now = (document.getElementById('formDate') || {}).value || '';
+      if (now === date && document.getElementById('markCompleteBtn')) { markCompleteQueue(); return; }
+      if (++tries < 40) setTimeout(when, 100);
+    })();
   }
   // completionForDate returns the completion binding for a day, or null.
   function completionForDate(date) {
@@ -898,7 +945,7 @@
       b.type = 'button'; b.className = 'dropdown-item';
       // Day labels repeat across the rotation, so each says where it sits.
       b.textContent = s.Label + (i === 0 ? ' (next up)' : ' (in ' + (i + 1) + ' sessions)');
-      b.addEventListener('click', function() { loadQueueSession(s.ID); });
+      b.addEventListener('click', function() { loadQueueSession(s.ID); focusLogTitleSoon(); });
       li.appendChild(b); menu.appendChild(li);
     });
   }
@@ -990,6 +1037,8 @@
     var nextLabel = (idx >= 0 && sessions.length) ? sessions[(idx + 1) % sessions.length].Label : (window._queue.NextLabel || '');
     var items = s.Items || [];
     var totalSets = items.reduce(function(n, it) { return n + (it.TargetSets > 0 ? it.TargetSets : 1); }, 0);
+    // Kept for the progress line, which counts only sets the plan asked for.
+    window._progressItems = items;
     // Collapsed to a one-line summary by default so the day's log stays near
     // the top; the full prescription and coaching notes are one tap away.
     // Opening or closing it is remembered on this device (planDetailsToggled).
@@ -1042,6 +1091,27 @@
     // A logged set whose edit failed is still logged (at its saved numbers).
     return document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').length;
   }
+  // plannedLoggedCount is how many logged sets the plan asked for: per plan
+  // exercise (or its alternative), up to its set count. Anything else logged
+  // is extra, not progress on the plan.
+  function plannedLoggedCount() {
+    var items = window._progressItems || [];
+    var byName = {};
+    document.querySelectorAll('#todayEx .workout-entry:not(.entry-uncommitted)').forEach(function(r) {
+      var n = (r.querySelector('input[name="name"]') || {}).value || '';
+      byName[n] = (byName[n] || 0) + 1;
+    });
+    return items.reduce(function(sum, it) {
+      var want = it.TargetSets > 0 ? it.TargetSets : 1;
+      // Each logged set counts toward one plan line only: the exercise
+      // first, then its alternative.
+      var main = Math.min(want, byName[it.ExerciseName] || 0);
+      byName[it.ExerciseName] = (byName[it.ExerciseName] || 0) - main;
+      var alt = it.AltExerciseName ? Math.min(want - main, byName[it.AltExerciseName] || 0) : 0;
+      if (alt) byName[it.AltExerciseName] -= alt;
+      return sum + main + alt;
+    }, 0);
+  }
   // updatePlanProgress keeps the plan footer honest as the day fills in:
   // how to start before anything is loaded, then sets logged against the
   // prescription. Called on every log change (refreshIdleStatus).
@@ -1075,9 +1145,11 @@
       // so count what's entered, not "logged".
       p.textContent = rows + ' of ' + total + ' planned sets entered · not saved yet';
     } else {
-      var base = logged > total
-          ? logged + ' sets logged (' + total + ' planned)'
-          : logged + ' of ' + total + ' planned sets logged';
+      // Planned sets logged, and anything beyond the plan said separately
+      // (so 3 extra deadlifts don't read as the plan being done).
+      var planned = plannedLoggedCount();
+      var extra = logged - planned;
+      var base = planned + ' of ' + total + ' planned sets logged' + (extra > 0 ? ' · ' + extra + ' extra' : '');
       p.textContent = sum.any ? base + ' · ' + sum.text.charAt(0).toLowerCase() + sum.text.slice(1) : base;
     }
   }
@@ -1098,7 +1170,7 @@
       b.className = 'dropdown-item';
       var n = r.Items ? r.Items.length : 0;
       b.textContent = r.Name + ' · ' + n + (n === 1 ? ' set' : ' sets');
-      b.addEventListener('click', function() { startRoutine(r.ID); });
+      b.addEventListener('click', function() { startRoutine(r.ID); focusLogTitleSoon(); });
       li.appendChild(b);
       menu.appendChild(li);
     });
@@ -1153,6 +1225,11 @@
       soreEl.value = dt.getFullYear() + '-' +
         String(dt.getMonth() + 1).padStart(2, '0') + '-' +
         String(dt.getDate()).padStart(2, '0');
+      // On a day other than today the labels name the dates they save to.
+      var isToday = d === localDateStr(new Date());
+      var rl = document.getElementById('feedbackRpeLabel'), sl = document.getElementById('feedbackSoreLabel');
+      if (rl) rl.textContent = (isToday ? 'Today\'s' : fmtDate(d)) + ' session RPE (6–10)';
+      if (sl) sl.textContent = (isToday ? 'Yesterday\'s' : fmtDate(soreEl.value)) + ' soreness / irritation (0–3)';
     }
   }
 
@@ -1199,7 +1276,7 @@
     }
     document.getElementById('exModalEdit').href = '/exercise/?id=' + ex.ID;
     document.getElementById('exModalAdd').onclick = function() {
-      addExercise(ex.Name, ex.Weight, ex.Reps, ex.Color, true);
+      pickExercise(null, ex.Name, ex.Weight, ex.Reps, ex.Color);
     };
     bootstrap.Modal.getOrCreateInstance(document.getElementById('exModal')).show();
   }

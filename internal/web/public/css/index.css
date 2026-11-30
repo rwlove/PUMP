@@ -1500,3 +1500,32 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   border-color: var(--pump-ok-ink);
   color: var(--pump-ok-ink);
 }
+
+/* "Added" beside a list item just tapped: the new row is in the log, often
+   off screen on a phone. */
+.ex-added {
+  flex: none;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--bs-success-text-emphasis);
+  white-space: nowrap;
+  margin-left: 0.25rem;
+}
+.ex-added .bi { margin-right: 2px; }
+/* A ✓ still saving: busy, not the untouched "next" suggestion. */
+.workout-entry[data-saving="true"] .entry-confirm-btn { opacity: 0.55; pointer-events: none; }
+.workout-entry[data-saving="true"] .entry-confirm-btn::after {
+  content: "";
+  display: inline-block;
+  width: 0.7em;
+  height: 0.7em;
+  margin-left: 4px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: mic-spin 0.8s linear infinite;
+  vertical-align: -0.1em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .workout-entry[data-saving="true"] .entry-confirm-btn::after { animation: none; }
+}
