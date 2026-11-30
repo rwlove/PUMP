@@ -207,7 +207,14 @@ function voltraEntryBySetId(sid) {
 // set. Nothing here creates a row — the set the athlete already has is updated.
 function voltraMaybeApplyCompletion(state) {
     var seq = state.CompletedSeq || 0;
+    if (!seq) return;
+    // A lower seq than this page has seen: PUMP restarted (its count starts
+    // again), so this is a new set, not an old one.
+    if (seq < _voltraLastSeq) _voltraLastSeq = 0;
     if (seq <= _voltraLastSeq) return;
+    // Sets the trainer recorded while this page wasn't listening (a locked
+    // phone) come through as a jump: only the last one's reps are here.
+    var missed = _voltraLastSeq > 0 ? seq - _voltraLastSeq - 1 : 0;
     // Mark applied before doing the work: even if the arm below round-trips and
     // re-delivers this same state, the guard above now rejects it.
     _voltraLastSeq = seq;
@@ -251,6 +258,7 @@ function voltraMaybeApplyCompletion(state) {
     // This set already has the trainer's reps: the trainer stayed loaded and
     // recorded another set on it. That one goes to the next set (a
     // suggestion to ✓), never over the set already done.
+    if (missed > 0) voltraMissedNote(entry, missed);
     if (voltraDoneHas(sidD)) { voltraExtraSet(entry, state.CompletedReps, state.WeightLb); return; }
     voltraDoneAdd(sidD);
 
@@ -312,6 +320,12 @@ function voltraExtraSet(entry, reps, weight) {
     voltraStickyNote(next, 'The trainer recorded another set: ' + reps + ' reps at ' + w + ' lb. Tap ✓ to log it.');
     if (typeof refreshIdleStatus === 'function') refreshIdleStatus();
     return true;
+}
+
+// voltraMissedNote says that sets the trainer recorded didn't reach this
+// page (it only gets the latest), so Rob can add them.
+function voltraMissedNote(entry, n) {
+    voltraStickyNote(entry, (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page while it was away (only the latest did). Add ' + (n === 1 ? 'it' : 'them') + ' with + Add set.');
 }
 
 // Extra sets the trainer recorded while their day wasn't shown, applied

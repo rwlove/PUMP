@@ -1271,6 +1271,9 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
    because it is a difference in *substance* rather than colour.               */
 
 .voltra-ctl[hidden] { display: none; }
+/* Menu section headings (e.g. "Upcoming sessions") at body-secondary
+   contrast: Cosmo's #868e96 is 3.3:1 on white. */
+.dropdown-header { color: var(--bs-secondary-color); }
 .voltra-ctl {
   display: inline-flex;
   align-items: center;

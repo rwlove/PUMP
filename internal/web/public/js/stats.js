@@ -68,6 +68,24 @@ function dateAxis(dates, pad) {
 // Bar width for a real-date axis: ~65% of a day's width (the y axis and its
 // title take ~90px of the canvas), clamped so a long range still shows
 // visible bars and a short one doesn't draw slabs; consecutive days keep a gap.
+// dayBarsPlugin sizes a date-axis bar chart's bars from the real plot width
+// once it's laid out (the canvas can be measured while its tab is hidden),
+// and again on resize.
+function dayBarsPlugin(dates, pad) {
+    const span = dates.length ? dayOffset(dates[dates.length - 1], dates[0]) : 0;
+    return {
+        id: 'dayBars',
+        afterLayout(chart) {
+            const w = chart.chartArea ? chart.chartArea.right - chart.chartArea.left : 0;
+            if (!w) return;
+            const t = Math.max(3, Math.min(28, Math.floor(w / (span + 2 * (pad || 0) || 2) * 0.65)));
+            let changed = false;
+            chart.data.datasets.forEach(ds => { if (ds.barThickness !== t) { ds.barThickness = t; changed = true; } });
+            if (changed) chart.update('none');
+        },
+    };
+}
+
 function dayBarThickness(canvas, dates, pad) {
     const span = dates.length ? dayOffset(dates[dates.length - 1], dates[0]) : 0;
     const plotPx = Math.max(100, (canvas.clientWidth || canvas.parentElement.clientWidth || 600) - 90);
@@ -775,6 +793,7 @@ function updateVolumeChart(sets, exercises, period, exerciseName) {
     _volumeChart = new Chart(ctx, {
         type: 'bar',
         data: { datasets },
+        plugins: [dayBarsPlugin(dates, 1)],
         options: {
             responsive: true,
             aspectRatio: chartAspect(),

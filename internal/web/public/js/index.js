@@ -2747,6 +2747,8 @@ function markEntryCommitted(entry) {
     // A "check it, then ✓ again" ask is answered once it's logged.
     var oldHint = entry.querySelector('.entry-hint');
     if (oldHint) oldHint.remove();
+    // So is "the trainer recorded another set… Tap ✓ to log it".
+    if (entry.dataset.voltraReps === '1') { var vn0 = entry.querySelector('.voltra-note'); if (vn0) vn0.remove(); }
     entry._bigAsk = false;
     var banner = entry.querySelector('.entry-prefill-banner');
     if (banner) banner.remove();
@@ -3434,6 +3436,13 @@ function logAllInGroup(group) {
     rows.reduce(function(p, row) {
         return p.then(function() { return commitUncommittedEntry(row); });
     }, Promise.resolve()).then(function() { _inLogAll = false; }, function() { _inLogAll = false; }).then(function() {
+        // All of them in: say so (replacing the "tap again" prompt).
+        if (rows.length && rows.every(function(r) { return !!r.dataset.setId; })) {
+            var liveA = document.getElementById('reorderStatus');
+            var msgA = rows.length === 1 ? '1 set logged.' : rows.length + ' sets logged.';
+            if (liveA) { liveA.textContent = ''; requestAnimationFrame(function() { liveA.textContent = msgA; }); }
+        }
+    }).then(function() {
         refreshSetBadges();
         refreshWeekStreak();
         settle();
@@ -3448,8 +3457,10 @@ function addSetToGroup(last) {
     if (!nameEl) return;
     var w = (last.querySelector('input[name="weight"]') || {}).value || '';
     var r = (last.querySelector('input[name="reps"]') || {}).value || '';
+    // The set above's numbers (what's being done today), not last
+    // session's auto-fill.
     var entry = addExercise(nameEl.value, w, r, last.dataset.exerciseColor, true, undefined,
-        { target: last.dataset.target || "" });
+        { target: last.dataset.target || "", keepWeight: w !== '', keepReps: r !== '' });
     var reps = entry && entry.querySelector('input[name="reps"]');
     if (reps) reps.focus({preventScroll: false});
 }
