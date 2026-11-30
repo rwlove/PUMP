@@ -1370,6 +1370,12 @@
   function jumpToPicker() {
     var picker = document.getElementById('exercisePicker');
     if (!picker) return true;
+    // On the group of what's being done now (the last exercise in the log),
+    // unless a chip was picked by hand.
+    if (!window._userPickedGroup) {
+      var g0 = defaultPickerGroup();
+      if (g0 && g0 !== window._selectedGroup && document.querySelector('.group-chip[data-group="' + CSS.escape(g0) + '"]')) selectGroup(g0);
+    }
     picker.scrollIntoView({behavior: 'instant', block: 'start'});
     var chip = picker.querySelector('.group-chip.active') || picker.querySelector('.group-chip');
     if (chip) chip.focus({preventScroll: true});

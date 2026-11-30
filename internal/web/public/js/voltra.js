@@ -302,6 +302,16 @@ function voltraMaybeApplyCompletion(state) {
     var repsInput = entry.querySelector('input[name="reps"]');
     if (repsInput) repsInput.value = state.CompletedReps;
     entry.dataset.voltraRepsN = String(state.CompletedReps);
+    voltraRememberCount(sidD, state.CompletedReps);
+    // The set was done at the weight on the trainer: if the row says
+    // otherwise (changed after Load), it's logged at the trainer's, and the
+    // row says so.
+    var wInC = entry.querySelector('input[name="weight"]');
+    var typedW = wInC ? wInC.value : '';
+    if (wInC && state.WeightLb && Number(typedW) !== Number(state.WeightLb)) {
+        wInC.value = String(state.WeightLb);
+        voltraStickyNote(entry, 'Logged at ' + state.WeightLb + ' lb, the weight on the trainer (you\'d typed ' + typedW + ').');
+    }
     entry.dataset.source = 'voltra';
     markDirty(entry);
     scheduleAutosave();
@@ -455,11 +465,44 @@ function voltraChip(entry) {
     // Reps Rob changed from the trainer's count say so (the set stays
     // trainer-sourced, so a later report never writes over his number).
     if (chip) {
+        if (!entry.dataset.voltraRepsN && entry.dataset.setId) {
+            var known = voltraCounts()[entry.dataset.setId];
+            if (known != null) entry.dataset.voltraRepsN = String(known);
+        }
         var n = entry.dataset.voltraRepsN, r = (entry.querySelector('input[name="reps"]') || {}).value || '';
         var edited = n && r !== '' && String(r) !== String(n);
         chip.textContent = edited ? 'Edited (trainer: ' + n + ')' : 'Updated by Voltra';
         chip.setAttribute('title', edited ? 'You changed the reps the Voltra trainer recorded' : 'Reps filled in by the Voltra trainer');
     }
+}
+
+// The trainer's own count per set id, kept on the device (so a corrected
+// set still reads "Edited (trainer: N)" after a reload).
+function voltraCounts() {
+    try { return JSON.parse(voltraLoad('pumpVoltraCounts') || '{}') || {}; } catch (_) { return {}; }
+}
+function voltraRememberCount(sid, n) {
+    if (!sid) return;
+    var m = voltraCounts();
+    m[String(sid)] = n;
+    var keys = Object.keys(m);
+    if (keys.length > 300) keys.slice(0, keys.length - 300).forEach(function(k) { delete m[k]; });
+    voltraStore('pumpVoltraCounts', JSON.stringify(m));
+}
+
+// voltraUnloadRemoved: the set the trainer is loaded on was deleted, so the
+// trainer is unloaded and disarmed (nothing on the page could do it after).
+function voltraUnloadRemoved(sid) {
+    if (!sid || !_voltraState || _voltraState.ArmedSetID !== Number(sid)) return;
+    if (!_voltraState.Loaded && !_voltraState.WantLoad) {
+        fetch('/api/voltra/disarm', { method: 'POST', headers: writeHeaders() }).catch(function() {});
+        return;
+    }
+    fetch('/api/voltra/load', { method: 'POST', headers: writeHeaders(), body: JSON.stringify({ Load: false }) })
+        .then(function() { return fetch('/api/voltra/disarm', { method: 'POST', headers: writeHeaders() }); })
+        .catch(function() {});
+    var live = document.getElementById('reorderStatus');
+    if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = 'The trainer was loaded on that set: it has been unloaded.'; }); }
 }
 
 function voltraWeight(entry) {
@@ -1196,7 +1239,12 @@ function voltraPaint(entry) {
     if (entry.classList.contains('entry-delete-failed')) { status.textContent = ''; status.title = ''; return; }
     status.title = '';
     status.classList.remove('is-slow');
-    if (loaded) {
+    var trW = _voltraState && _voltraState.WeightLb;
+    var rowW = (entry.querySelector('input[name="weight"]') || {}).value || '';
+    if (loaded && trW && rowW !== '' && Number(rowW) !== Number(trW)) {
+        // Changed after Load: the trainer still holds the old weight.
+        status.textContent = 'Trainer is at ' + trW + ' lb, not ' + rowW + '. Unload, then Load ' + rowW + ' to change it.';
+    } else if (loaded) {
         status.textContent = 'Loaded: recording';
     } else if (pending && _voltraState.Error) {
         if (voltraActionable(_voltraState.Error)) {

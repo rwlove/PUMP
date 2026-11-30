@@ -1254,6 +1254,7 @@ function addExercise(name, weight, reps, color, fromPicker, note, meta) {
     // for every other exercise.
     if (typeof voltraDecorate === 'function') {
         voltraDecorate(entry);
+        if (typeof voltraChip === 'function') voltraChip(entry);
         voltraBindRowClick(entry);
     }
     refreshSetBadges();
@@ -1458,7 +1459,12 @@ function commitPendingDelete(keepalive) {
     clearTimeout(p.timer);
     focusAfterDelete(p);
     hideUndoToast();
-    p.items.forEach(function(it) { if (it.deferApi) sendDelete(it, !!keepalive); });
+    p.items.forEach(function(it) {
+        if (!it.deferApi) return;
+        // The trainer loaded on it is released too.
+        if (typeof voltraUnloadRemoved === 'function') voltraUnloadRemoved(it.entry.dataset.setId);
+        sendDelete(it, !!keepalive);
+    });
 }
 
 // sendDelete removes a set on the server. If that fails the set is still
@@ -4023,6 +4029,7 @@ function moveDayLeftRight(where, sets) {
 // chipClick: a group chip is a toggle; tapping the open group again closes
 // it (this replaced a separate "back to groups" arrow beside the filter).
 function chipClick(gr) {
+    window._userPickedGroup = true;
     if (window._selectedGroup === gr) clearGroup(); else selectGroup(gr);
 }
 
