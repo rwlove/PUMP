@@ -2459,8 +2459,13 @@ function commitUncommittedEntry(entry) {
         }
         cur.dataset.setId = out.id;
         cur.dataset.saving = 'false';
+        // A trainer-recorded extra set keeps the trainer's count, so an
+        // edit still shows "Edited (trainer: N)" after a reload.
+        if (cur.dataset.voltraReps === '1' && cur.dataset.voltraRepsN && typeof voltraRememberCount === 'function')
+            voltraRememberCount(out.id, Number(cur.dataset.voltraRepsN));
         markEntryCommitted(cur);
         clearEntryFailed(cur);
+        if (typeof voltraMissedSettle === 'function') voltraMissedSettle();
         // A Load whose row was redrawn while it saved: logged, but the
         // trainer is left alone, and the row says so.
         if (cur !== entry && cur.dataset.loadIntent === '1' && typeof voltraNoteNotLoaded === 'function') voltraNoteNotLoaded(out.id);

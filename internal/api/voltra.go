@@ -67,8 +67,13 @@ func postVoltraArm(c *gin.Context) {
 }
 
 func postVoltraDisarm(c *gin.Context) {
-	st := voltra.Disarm()
-	slog.Info("voltra disarmed")
+	// An optional {"SetID": n} disarms only if that set is still armed.
+	var req struct {
+		SetID int `json:"SetID"`
+	}
+	_ = c.ShouldBindJSON(&req)
+	st := voltra.DisarmIf(req.SetID)
+	slog.Info("voltra disarmed", slog.Int("set_id", req.SetID))
 	c.JSON(http.StatusOK, st)
 }
 

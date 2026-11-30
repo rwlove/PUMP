@@ -316,7 +316,8 @@ function voltraMaybeApplyCompletion(state) {
     var typedW = wInC ? wInC.value : '';
     if (wInC && state.WeightLb && Number(typedW) !== Number(state.WeightLb)) {
         wInC.value = String(state.WeightLb);
-        voltraStickyNote(entry, 'Logged at ' + state.WeightLb + ' lb, the weight on the trainer (you\'d typed ' + typedW + ').');
+        voltraStickyNote(entry, 'Logged at ' + state.WeightLb + ' lb, the weight on the trainer' +
+            (String(typedW).trim() ? ' (you\'d typed ' + typedW + ').' : '.'));
     }
     entry.dataset.source = 'voltra';
     markDirty(entry);
@@ -423,10 +424,28 @@ function voltraRecordedForGone(gone, reps, weight) {
 // page (it only gets the latest), so Rob can add them.
 var _voltraMissed = {};
 function voltraMissedNote(entry, n, quiet) {
-    if (entry.dataset.setId) _voltraMissed[entry.dataset.setId] = n;
+    // (base: the group's logged sets once the reported one, and the extra
+    // set that follows it, are in; the note goes once n more are logged.)
+    if (entry.dataset.setId) _voltraMissed[entry.dataset.setId] = { n: n, base: voltraGroupLogged(entry) + (quiet ? 1 : 0) };
     // (Quiet when another note follows at once: it's said with that one.)
     if (quiet) _voltraSayFirst = (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page.';
     voltraStickyNote(entry, (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page while it was away (only the latest did). Add ' + (n === 1 ? 'it' : 'them') + ' with + Add set.', quiet);
+}
+
+function voltraGroupLogged(entry) {
+    var g = entry.closest('.workout-entry-group');
+    return g ? g.querySelectorAll('.workout-entry[data-set-id]:not([data-set-id=""]):not(.entry-uncommitted)').length : 0;
+}
+// voltraMissedSettle drops a missed-set note once Rob has logged that many
+// more sets of the exercise.
+function voltraMissedSettle() {
+    Object.keys(_voltraMissed).forEach(function(id) {
+        var m = _voltraMissed[id], row = voltraEntryBySetId(Number(id));
+        if (!row || voltraGroupLogged(row) < m.base + m.n) return;
+        delete _voltraMissed[id];
+        var note = row.querySelector('.voltra-note');
+        if (note && /earlier sets? from the trainer/.test(note.textContent)) note.remove();
+    });
 }
 
 // Extra sets the trainer recorded while their day wasn't shown, applied
@@ -511,15 +530,37 @@ function voltraRememberCount(sid, n) {
 // trainer is unloaded and disarmed (nothing on the page could do it after).
 function voltraUnloadRemoved(sid) {
     if (!sid || !_voltraState || _voltraState.ArmedSetID !== Number(sid)) return;
-    if (!_voltraState.Loaded && !_voltraState.WantLoad) {
-        fetch('/api/voltra/disarm', { method: 'POST', headers: writeHeaders() }).catch(function() {});
-        return;
-    }
-    fetch('/api/voltra/load', { method: 'POST', headers: writeHeaders(), body: JSON.stringify({ Load: false }) })
-        .then(function() { return fetch('/api/voltra/disarm', { method: 'POST', headers: writeHeaders() }); })
-        .catch(function() {});
-    var live = document.getElementById('reorderStatus');
-    if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = 'The trainer was loaded on that set: it has been unloaded.'; }); }
+    // The disarm names the set, so if the next set was armed meanwhile the
+    // server leaves that one alone.
+    var disarm = function() {
+        return fetch('/api/voltra/disarm', { method: 'POST', headers: writeHeaders(), body: JSON.stringify({ SetID: Number(sid) }) })
+            .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); });
+    };
+    if (!_voltraState.Loaded && !_voltraState.WantLoad) { disarm().catch(function() {}); return; }
+    var say = function(msg) {
+        var live = document.getElementById('reorderStatus');
+        if (live) { live.textContent = ''; requestAnimationFrame(function() { live.textContent = msg; }); }
+    };
+    // A failed release is said in the page's error banner, whose Retry
+    // sends it again.
+    var release = function() {
+        fetch('/api/voltra/load', { method: 'POST', headers: writeHeaders(), body: JSON.stringify({ Load: false }) })
+            .then(function(r) { if (!r.ok) throw new Error('HTTP ' + r.status); return disarm(); })
+            .then(function() { say('The trainer was loaded on that set: it has been unloaded.'); })
+            .catch(function() {
+                var b = document.getElementById('saveErrorBanner');
+                var msg = 'The trainer is still loaded on a deleted set: unloading it failed.';
+                if (b && typeof setRetryAction === 'function') {
+                    _pageFailLabel = 'Trainer not unloaded';
+                    b.querySelector('.save-error-text').textContent = msg + ' Retry, or Unload on the trainer.';
+                    b.hidden = false;
+                    setRetryAction(release);
+                    if (typeof syncBarSaveError === 'function') syncBarSaveError();
+                }
+                say(msg);
+            });
+    };
+    release();
 }
 
 function voltraWeight(entry) {
@@ -1062,11 +1103,13 @@ function voltraNoteNotLoaded(id) {
 }
 var _voltraAdvanceOnShow = 0;
 function voltraApplyNotLoaded(quiet) {
-    // Missed-set notes stay on their set across redraws.
+    // Missed-set notes stay on their set across redraws (until the sets
+    // are logged).
+    voltraMissedSettle();
     Object.keys(_voltraMissed).forEach(function(id) {
         var mr = voltraEntryBySetId(Number(id));
         if (mr && !mr.querySelector('.voltra-note')) {
-            var n = _voltraMissed[id];
+            var n = _voltraMissed[id].n;
             voltraStickyNote(mr, (n === 1 ? '1 earlier set' : n + ' earlier sets') + ' from the trainer didn\'t reach this page while it was away (only the latest did). Add ' + (n === 1 ? 'it' : 'them') + ' with + Add set.', true);
         }
     });

@@ -89,6 +89,21 @@ func TestDisarmClearsEverything(t *testing.T) {
 	}
 }
 
+// A late release of a deleted set must not drop the set armed after it.
+func TestDisarmIfIgnoresAnotherArmedSet(t *testing.T) {
+	t.Cleanup(Reset)
+	Reset()
+	Arm(5, "60")
+	SetWantLoad(true)
+
+	if s := DisarmIf(4); s.ArmedSetID != 5 || !s.WantLoad || s.WeightLb != "60" {
+		t.Errorf("DisarmIf(4) changed set 5: %+v", s)
+	}
+	if s := DisarmIf(5); s.ArmedSetID != 0 || s.WantLoad {
+		t.Errorf("DisarmIf(5) left set 5 armed: %+v", s)
+	}
+}
+
 // Intent must not masquerade as fact: pressing LOAD cannot by itself make the
 // UI show engaged, or an athlete could lift against a weight never applied.
 func TestWantLoadDoesNotImplyLoaded(t *testing.T) {
