@@ -356,7 +356,8 @@ function routineItemAdd() {
       live.id = 'routineAddHint';
       live.className = 'small text-body-secondary mt-1';
       live.setAttribute('role', 'status');
-      sel.insertAdjacentElement('afterend', live);
+      // Under the select's input group, not inside it.
+      (sel.closest('.input-group') || sel).insertAdjacentElement('afterend', live);
     }
     live.textContent = '';
     requestAnimationFrame(function() { live.textContent = 'Choose an exercise first.'; });

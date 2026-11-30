@@ -222,7 +222,8 @@ function voltraMaybeApplyCompletion(state) {
             voltraDoneAdd(sidC);
             sendOffscreenEdit(setC.Date, sidC,
                 { Name: setC.Name, Weight: setC.Weight, Note: setC.Note || '', AddedWeight: setC.AddedWeight },
-                { weight: String(setC.Weight), reps: String(state.CompletedReps), addedWeight: setC.AddedWeight });
+                { weight: String(setC.Weight), reps: String(state.CompletedReps), addedWeight: setC.AddedWeight },
+                { repsOnly: true });
             setC.Source = 'voltra';
             _voltraAdvanceOnShow = sidC;
         }
@@ -350,6 +351,13 @@ function voltraArm(entry) {
     if (!sid && typeof newSetProblem === 'function' && newSetProblem(entry)) {
         showEntryHint(entry, newSetProblem(entry)); focusMissingNumber(entry); return;
     }
+    // A slip-sized number on a new set is asked about here (Load logs it):
+    // the next Load with the same numbers goes ahead. Not a failed save.
+    if (!sid && typeof plausibilityProblem === 'function' && plausibilityProblem(entry) && entry._bigOk !== rowNums(entry)) {
+        entry._bigOk = rowNums(entry);
+        showEntryHint(entry, plausibilityProblem(entry) + ' Check it, then tap Load again.');
+        return;
+    }
     if (sid && typeof logEditProblem === 'function' && logEditProblem(entry)) {
         showEntryHint(entry, logEditProblem(entry)); focusMissingNumber(entry); return;
     }
@@ -421,7 +429,14 @@ function voltraFractional(v) {
 
 function voltraToggleLoad(entry) {
     if (entry._loadGuardUntil && Date.now() < entry._loadGuardUntil) return;
-    if (!voltraLiveDay()) return;
+    if (!voltraLiveDay()) {
+        // The day stopped being live (midnight passed): its Load controls go,
+        // and the row says why nothing happened.
+        voltraPaintAll();
+        if (typeof showEntryHint === 'function') showEntryHint(entry, 'The trainer is for today\'s workout: go to today to load it.');
+        if (typeof followCalendar === 'function') followCalendar();
+        return;
+    }
     // A take-back of this set is on its way: loading it now would race the
     // delete (and could delete a set that was then done).
     var sidNow = voltraSetId(entry);
@@ -475,6 +490,13 @@ function voltraToggleLoad(entry) {
     // A blank or invalid number is asked for (as ✓ does), not a save failure.
     if (!sid && typeof newSetProblem === 'function' && newSetProblem(entry)) {
         showEntryHint(entry, newSetProblem(entry)); focusMissingNumber(entry); return;
+    }
+    // A slip-sized number on a new set is asked about here (Load logs it):
+    // the next Load with the same numbers goes ahead. Not a failed save.
+    if (!sid && typeof plausibilityProblem === 'function' && plausibilityProblem(entry) && entry._bigOk !== rowNums(entry)) {
+        entry._bigOk = rowNums(entry);
+        showEntryHint(entry, plausibilityProblem(entry) + ' Check it, then tap Load again.');
+        return;
     }
     if (!sid) {
         // Same as voltraArm: an uncommitted prefill Voltra row is persisted on

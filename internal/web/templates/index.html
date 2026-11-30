@@ -729,8 +729,9 @@
       var unsaved = Array.prototype.filter.call(
         document.querySelectorAll('#todayEx .workout-entry.entry-uncommitted.entry-save-failed'),
         function(e) {
-          return !e.dataset.setId && !newSetProblem(e) && e.dataset.leaveOff !== '1' &&
-            (e.dataset.touched === 'true' || (e.dataset.pid && waited.indexOf(e.dataset.pid) !== -1));
+          // (Failures the dialog described were marked left off when Rob
+          // chose to complete without them; any other one stops it.)
+          return !e.dataset.setId && !newSetProblem(e) && e.dataset.leaveOff !== '1';
         });
       // Another day is shown by now: the day being completed is read from
       // its kept suggestions instead.

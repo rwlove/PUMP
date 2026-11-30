@@ -613,6 +613,12 @@ function plausibilityProblem(e) {
     var refR = 0;
     (window._allSets || []).forEach(function(x) { if (x.Name === name && +x.Reps > refR && String(x.ID) !== String(e.dataset.setId || '')) refR = +x.Reps; });
     if (r > Math.max(60, refR * 3)) return r + ' reps is far beyond any set of this.';
+    var aw = +((e.querySelector('input[name="added_weight"]') || {}).value || 0);
+    if (aw > 0) {
+        var refA = 0;
+        (window._allSets || []).forEach(function(x) { if (x.Name === name && +x.AddedWeight > refA && String(x.ID) !== String(e.dataset.setId || '')) refA = +x.AddedWeight; });
+        if (aw > (refA > 0 ? Math.max(refA * 2, refA + 50) : 200)) return '+' + aw + ' lb added is far above anything logged for this.';
+    }
     return '';
 }
 function focusMissingNumber(e) {
@@ -2329,6 +2335,14 @@ function commitUncommittedEntry(entry) {
         return Promise.resolve();
     }
     entry._bigAsk = false;
+    // A tab left on today past midnight with nothing going on moves to the
+    // new day first (it would otherwise log to yesterday); a workout that's
+    // still going stays on its day.
+    var shownC = (document.getElementById('formDate') || {}).value || '';
+    if (typeof followCalendar === 'function' && shownC && shownC !== localDateStr(new Date())) {
+        followCalendar();
+        if (((document.getElementById('formDate') || {}).value || '') !== shownC) return Promise.resolve();
+    }
     // A create already in flight has no id yet; starting a second would POST the
     // same row twice. Leave it; the in-flight one wins.
     if (entry.dataset.saving === 'true') return Promise.resolve();
@@ -2487,8 +2501,9 @@ var _removedCreates = {};
 // set landed with its day no longer shown. Kept for its day first (sent
 // again on that day's next load if this fails or the page goes), and a
 // failure is named on the day shown.
-function sendOffscreenEdit(day, sid, sent, mine) {
+function sendOffscreenEdit(day, sid, sent, mine, opts) {
     sid = String(sid);
+    opts = opts || {};
     var fe = readFailedEdits(day);
     // Blank or invalid (the same rules as an edit on screen): kept for the
     // day, unsent, and named on the day shown; its row asks for the number
@@ -2512,6 +2527,9 @@ function sendOffscreenEdit(day, sid, sent, mine) {
     }
     var body = { Name: sent.Name, Weight: mine.weight || '0', Reps: parseInt(mine.reps, 10) || 0, Note: sent.Note || '' };
     if (sent.AddedWeight !== undefined) body.AddedWeight = (mine.addedWeight === undefined || mine.addedWeight === '') ? '0' : mine.addedWeight;
+    // The trainer's count: only the reps (and where they came from) change,
+    // so a note or weight saved since is never overwritten from a stale copy.
+    if (opts.repsOnly) body = { Reps: parseInt(mine.reps, 10) || 0, Source: 'voltra' };
     _patchInFlight[sid] = (_patchInFlight[sid] || 0) + 1;
     refreshIdleStatus();
     fetch('/api/sets/' + sid, { method: 'PATCH', headers: writeHeaders(), body: JSON.stringify(body) })
@@ -2519,7 +2537,12 @@ function sendOffscreenEdit(day, sid, sent, mine) {
             if (!r.ok) throw new Error('HTTP ' + r.status);
             dropFailedEdit(day, sid);
             var cached = (window._allSets || []).find(function(x) { return String(x.ID) === sid; });
-            if (cached) { cached.Weight = body.Weight; cached.Reps = body.Reps; if (body.AddedWeight !== undefined) cached.AddedWeight = body.AddedWeight; }
+            if (cached) {
+                if (body.Weight !== undefined) cached.Weight = body.Weight;
+                cached.Reps = body.Reps;
+                if (body.AddedWeight !== undefined) cached.AddedWeight = body.AddedWeight;
+                if (body.Source) cached.Source = body.Source;
+            }
         })
         .catch(function(err) {
             var m = readFailedEdits(day);
@@ -2615,11 +2638,16 @@ function whenLogIdle(fn) {
     var busy = function() { var a = document.activeElement; return log && a && log.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName); };
     if (!busy()) { fn(); return; }
     var later = function() {
+        // After the tap that moved focus has finished (its click lands on
+        // the control it was meant for), then focus is put back if the
+        // redraw dropped it.
         setTimeout(function() {
             if (busy()) return;
             log.removeEventListener('focusout', later);
+            var ae = document.activeElement;
             fn();
-        }, 0);
+            if (ae && ae !== document.body && ae.isConnected && document.activeElement !== ae && (!document.activeElement || document.activeElement === document.body)) ae.focus({ preventScroll: true });
+        }, 350);
     };
     log.addEventListener('focusout', later);
 }
@@ -2704,6 +2732,10 @@ function markEntryCommitted(entry) {
     entry.dataset.prefill = 'false';
     entry.dataset.touched = 'false';
     entry.classList.remove('entry-uncommitted');
+    // A "check it, then ✓ again" ask is answered once it's logged.
+    var oldHint = entry.querySelector('.entry-hint');
+    if (oldHint) oldHint.remove();
+    entry._bigAsk = false;
     var banner = entry.querySelector('.entry-prefill-banner');
     if (banner) banner.remove();
     var confirmBtn = entry.querySelector('.entry-confirm-btn');
@@ -3344,9 +3376,14 @@ function logAllInGroup(group) {
         if (needs.length) {
             var live = document.getElementById('reorderStatus');
             var nLogged = rows.filter(function(r) { return !!r.dataset.setId; }).length;
-            if (live) { live.textContent = ''; var msg = nLogged + ' logged; ' + needs.length + (needs.length === 1 ? ' set needs a number.' : ' sets need a number.');
+            var nCheck = needs.filter(function(r) { return r._bigAsk; }).length, nNum = needs.length - nCheck;
+            var parts = [];
+            if (nNum) parts.push(nNum + (nNum === 1 ? ' set needs a number' : ' sets need a number'));
+            if (nCheck) parts.push(nCheck + (nCheck === 1 ? ' set needs a check' : ' sets need a check'));
+            if (live) { live.textContent = ''; var msg = nLogged + ' logged; ' + parts.join(' and ') + '.';
                         requestAnimationFrame(function() { live.textContent = msg; }); }
-            focusMissingNumber(needs[0]);
+            if (needs[0]._bigAsk) { var wf = needs[0].querySelector('input[name="weight"]'); if (wf) wf.focus(); }
+            else focusMissingNumber(needs[0]);
             return;
         }
         var to = document.querySelector('#todayEx .group-error .entry-error-retry, #todayEx .entry-save-failed .entry-error-retry') ||
@@ -3889,6 +3926,13 @@ function followCalendar() {
     navigateToDate(now);
 }
 document.addEventListener('visibilitychange', function() { if (!document.hidden) followCalendar(); });
+// A page left on screen over midnight moves on too (the rules above still
+// hold it on a workout that's going), and Voltra rows repaint for the day.
+setInterval(function() {
+    if (document.hidden) return;
+    followCalendar();
+    if (typeof voltraPaintAll === 'function') voltraPaintAll();
+}, 60000);
 window.addEventListener('focus', followCalendar);
 window.addEventListener('pageshow', followCalendar);
 
