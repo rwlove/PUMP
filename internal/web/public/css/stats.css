@@ -300,10 +300,13 @@
   #stats-view-select:focus-visible { outline: 2px solid var(--pump-ink); outline-offset: 2px; }
 }
 
-/* Section tabs: wrap rather than scroll — nothing is ever off-screen. */
+/* Section tabs: always on their own row under the section picker, so every
+   section looks the same (Training's four didn't fit beside it and wrapped
+   while the others sat to the right). Wrap rather than scroll. */
 .stats-subtabs {
   display: flex;
   flex-wrap: wrap;
+  flex-basis: 100%;
   margin: 0;
   padding: 0;
 }
@@ -774,8 +777,21 @@ canvas[hidden] { display: none !important; }
   .stats-section-btn { transition: none; }
 }
 
-/* Chart canvases sized by aspect ratio (stats.js chartAspect); cap on desktop. */
-.stats-chart { max-height: 340px; }
+/* A chart fills its box: the box takes the full width at the chart's aspect
+   ratio, capped in height on desktop, and the chart (maintainAspectRatio:
+   false) is drawn to it. A canvas with its own max-height and aspect ratio
+   can't grow back after being drawn narrower, leaving the right of the panel
+   blank. */
+.stats-chart-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: var(--chart-aspect, 2);
+  max-height: var(--chart-max, 340px);
+}
+@media (max-width: 575.98px) {
+  .stats-chart-box { aspect-ratio: var(--chart-aspect-sm, 1.25); }
+}
+.stats-chart-box:has(> canvas[hidden]) { display: none; }
 
 /* Period delta: the base success/danger hues are ~2.7:1 on the light panel;
    the *-text-emphasis tokens are AA in both themes. Direction is also carried
@@ -875,3 +891,6 @@ canvas[hidden] { display: none !important; }
 }
 .note-more > summary { cursor: pointer; }
 @media (pointer: coarse) { .note-more > summary { min-height: 44px; padding-block: 12px; } }
+
+/* Overload: the best day, named under the chart (the star marks it). */
+.overload-best { font-size: 0.875rem; }

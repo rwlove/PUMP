@@ -76,6 +76,8 @@ function weightChart(id, dates, ws, wcolor) {
         },
         options: {
             responsive: true,
+            // In a .stats-chart-box the chart fills the box; elsewhere it keeps 2:1.
+            maintainAspectRatio: !ctx.closest('.stats-chart-box'),
             aspectRatio: (typeof chartAspect === 'function') ? chartAspect() : 2,
             scales: {
                 x: {

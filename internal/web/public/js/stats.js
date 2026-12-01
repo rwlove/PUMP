@@ -104,8 +104,26 @@ function gapDash(days, dash) {
 // today plus the six before it, the same window as the workout page's 7-day
 // strip and the Health page. One table so every tab agrees on the bounds.
 var PERIOD_DAYS = { weekly: 7, monthly: 30, annual: 365 };
-var PERIOD_PHRASE = { weekly: 'the last 7 days', monthly: 'the last 30 days', annual: 'the last 365 days', alltime: 'all time' };
-var PERIOD_ORDER = ['weekly', 'monthly', 'annual', 'alltime'];
+var PERIOD_PHRASE = { weekly: 'the last 7 days', monthly: 'the last 30 days', ytd: 'this year so far', annual: 'the last 365 days', alltime: 'all time' };
+var PERIOD_ORDER = ['weekly', 'monthly', 'ytd', 'annual', 'alltime'];
+
+// periodDays is a range's length in days, today included: Year to date runs
+// from Jan 1. (0 for All time.)
+function periodDays(period) {
+    if (period === 'ytd') {
+        const t = new Date();
+        return Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - new Date(t.getFullYear(), 0, 1)) / 86400000) + 1;
+    }
+    return PERIOD_DAYS[period] || 0;
+}
+
+// widerPeriods lists the ranges longer than `period`, shortest first (Year
+// to date is shorter than 30 days in January).
+function widerPeriods(period) {
+    const n = periodDays(period);
+    return PERIOD_ORDER.filter(p => p === 'alltime' ? period !== 'alltime' : periodDays(p) > n)
+        .sort((a, b) => (periodDays(a) || Infinity) - (periodDays(b) || Infinity));
+}
 
 // namesByRecency returns exercise names sorted most-recently-trained first.
 function namesByRecency(sets, keep) {
@@ -176,7 +194,7 @@ function getPeriodDates(period) {
     const end = new Date();
     const start = new Date(end);
     // -(n - 1): the window includes today. (It was -n, which made "Week" 8 days.)
-    if (PERIOD_DAYS[period])       start.setDate(end.getDate() - (PERIOD_DAYS[period] - 1));
+    if (periodDays(period))        start.setDate(end.getDate() - (periodDays(period) - 1));
     else if (period === 'alltime') start.setFullYear(2000); // effectively all data
     return { start, end };
 }
@@ -422,9 +440,9 @@ function renderBodyWeightTab(period, keepPage) {
     const inRange = filterWeightByPeriod(window._allWeight, period);
     let chartData = inRange, used = period;
     if (inRange.length < 2) {
-        for (let i = PERIOD_ORDER.indexOf(period) + 1; i < PERIOD_ORDER.length; i++) {
-            const wider = filterWeightByPeriod(window._allWeight, PERIOD_ORDER[i]);
-            if (wider.length >= 2) { chartData = wider; used = PERIOD_ORDER[i]; break; }
+        for (const p of widerPeriods(period)) {
+            const wider = filterWeightByPeriod(window._allWeight, p);
+            if (wider.length >= 2) { chartData = wider; used = p; break; }
         }
     }
     const note = document.getElementById('weight-widened');
@@ -530,7 +548,7 @@ function updateDailySetsChart(sets, period) {
             barPercentage: 0.8, categoryPercentage: 1, maxBarThickness: 28 }] },
         options: {
             responsive: true,
-            aspectRatio: 1.6,
+            maintainAspectRatio: false, // fills its .stats-chart-box
             scales: {
                 x: dateAxis(days, 0.6),
                 y: { beginAtZero: true, grid: { display: false }, ticks: { precision: 0 },
@@ -796,7 +814,7 @@ function updateVolumeChart(sets, exercises, period, exerciseName) {
         plugins: [dayBarsPlugin(dates, 1)],
         options: {
             responsive: true,
-            aspectRatio: chartAspect(),
+            maintainAspectRatio: false, // fills its .stats-chart-box
             scales: {
                 x: Object.assign(dateAxis(dates, 1), { stacked: true }),
                 y: {
@@ -969,6 +987,8 @@ function renderOverloadChart(allSets, exercises, period, exerciseName) {
 
     if (_overloadChart) { _overloadChart.destroy(); _overloadChart = null; }
     if (widenEl) widenEl.hidden = true;
+    const bestEl = document.getElementById('overload-best');
+    if (bestEl) bestEl.hidden = true;
 
     // A trend needs at least two sessions. When the selected range holds
     // fewer (a week usually holds one), widen to the shortest range that has
@@ -976,9 +996,9 @@ function renderOverloadChart(allSets, exercises, period, exerciseName) {
     let usedPeriod = period;
     let byDate = exerciseName ? overloadDaily(allSets, period, exerciseName) : {};
     if (exerciseName && Object.keys(byDate).length < 2) {
-        for (let i = PERIOD_ORDER.indexOf(period) + 1; i < PERIOD_ORDER.length; i++) {
-            const wider = overloadDaily(allSets, PERIOD_ORDER[i], exerciseName);
-            if (Object.keys(wider).length >= 2) { byDate = wider; usedPeriod = PERIOD_ORDER[i]; break; }
+        for (const p of widerPeriods(period)) {
+            const wider = overloadDaily(allSets, p, exerciseName);
+            if (Object.keys(wider).length >= 2) { byDate = wider; usedPeriod = p; break; }
         }
     }
     const dates = Object.keys(byDate).sort();
@@ -1030,8 +1050,26 @@ function renderOverloadChart(allSets, exercises, period, exerciseName) {
     const latest = rollingMax[rollingMax.length - 1];
     const peak = Math.max(...rollingMax);
     const fromPeak = peak > 0 ? Math.round((peak - latest) / peak * 100) : 0;
+    // The best day in the range: the highest daily e1RM (every day that ties
+    // it is marked; the label names the latest).
+    const best = Math.max(...dates.map(d => Math.round(byDate[d].e1rm)));
+    const bestDates = dates.filter(d => Math.round(byDate[d].e1rm) === best);
+    const bestLast = bestDates[bestDates.length - 1];
+    const bestSet = d => `${summaryNum(byDate[d].weight)} lb × ${byDate[d].reps}`;
+    const bestText = `Best ${best} lb`;
+    if (bestEl) {
+        bestEl.textContent = '';
+        const star = document.createElement('span');
+        star.className = 'best-star'; star.setAttribute('aria-hidden', 'true'); star.textContent = '★ ';
+        star.style.color = color;
+        const b = document.createElement('strong'); b.textContent = `Best day: ${fd(bestLast)}`;
+        bestEl.append(star, b, `, ${best} lb estimated 1RM from ${bestSet(bestLast)}`
+            + (bestDates.length > 1 ? ` (matched on ${bestDates.slice(0, -1).map(fd).join(', ')})` : '') + '.');
+        bestEl.hidden = false;
+    }
     setChartSummary(ctx, `${exerciseName} estimated 1RM, ${summaryRange(dates)}: latest ${latest} lb, `
         + `peak ${peak} lb, ${fromPeak > 0 ? `down ${fromPeak}% from peak` : 'at peak'}; `
+        + `best day ${fd(bestLast)}, ${best} lb e1RM from ${bestSet(bestLast)}; `
         + `${plural(dates.length, 'session')}, top set latest ${summaryNum(byDate[dates[dates.length - 1]].weight)} lb.`);
 
     // Top-set line is told apart by its dash and thinner stroke, not by a
@@ -1040,6 +1078,46 @@ function renderOverloadChart(allSets, exercises, period, exerciseName) {
     // {x: days since first session, y, d: date} so gaps between sessions
     // draw to scale; `d` feeds the tooltip title.
     const pt = (d, y) => ({ x: dayOffset(d, dates[0]), y, d });
+
+    // A filled five-point star (Chart.js's own 'star' is an asterisk).
+    const makeStar = r => {
+        const cv = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
+        cv.width = cv.height = Math.ceil((r * 2 + 4) * dpr);
+        cv.style.width = cv.style.height = (r * 2 + 4) + 'px';
+        const g = cv.getContext('2d'); g.scale(dpr, dpr); g.translate(r + 2, r + 2);
+        g.beginPath();
+        for (let i = 0; i < 10; i++) {
+            const rad = i % 2 ? r * 0.45 : r, a = -Math.PI / 2 + i * Math.PI / 5;
+            g.lineTo(rad * Math.cos(a), rad * Math.sin(a));
+        }
+        g.closePath();
+        g.fillStyle = color; g.fill();
+        g.lineWidth = 1.5; g.strokeStyle = cssVar('--bs-body-color', '#212529'); g.stroke();
+        return cv;
+    };
+    const starImg = makeStar(10), legendStar = makeStar(6);
+
+    // A dotted guide at the best e1RM, labelled beside the best day's star.
+    const bestGuide = {
+        id: 'bestGuide',
+        afterDatasetsDraw(chart) {
+            const { ctx: c, chartArea: a, scales: { x, y } } = chart;
+            const yy = y.getPixelForValue(best), px = x.getPixelForValue(dayOffset(bestLast, dates[0]));
+            c.save();
+            c.strokeStyle = color; c.globalAlpha = 0.55; c.lineWidth = 1; c.setLineDash([2, 4]);
+            c.beginPath(); c.moveTo(a.left, yy); c.lineTo(a.right, yy); c.stroke();
+            c.setLineDash([]); c.globalAlpha = 1;
+            c.font = '600 12px ' + Chart.defaults.font.family;
+            c.fillStyle = cssVar('--bs-body-color', '#212529');
+            c.textBaseline = 'bottom';
+            const w = c.measureText(bestText).width;
+            const right = px + 12 + w > a.right;
+            c.textAlign = right ? 'right' : 'left';
+            const ty = yy - 10 - 12 < a.top ? yy + 22 : yy - 10;
+            c.fillText(bestText, right ? Math.min(px - 12, a.right) : px + 12, ty);
+            c.restore();
+        }
+    };
 
     _overloadChart = new Chart(ctx, {
         type: 'line',
@@ -1087,12 +1165,29 @@ function renderOverloadChart(allSets, exercises, period, exerciseName) {
                     segment: { borderDash: gapDash(ROLLING_MAX_DAYS, [5, 4]) },
                     fill: false,
                     order: 3,
+                },
+                {
+                    label: 'Best day',
+                    data: bestDates.map(d => pt(d, best)),
+                    borderColor: 'transparent',
+                    showLine: false,
+                    pointRadius: 10,
+                    pointHoverRadius: 10,
+                    pointStyle: starImg,
+                    clip: false, // a best day at the edge keeps its whole star
+                    backgroundColor: color,
+                    pointBorderColor: cssVar('--bs-body-color', '#212529'),
+                    pointBackgroundColor: color,
+                    pointBorderWidth: 2,
+                    order: 0,
                 }
             ]
         },
+        plugins: [bestGuide],
         options: {
             responsive: true,
-            aspectRatio: chartAspect(),
+            maintainAspectRatio: false, // fills its .stats-chart-box
+            layout: { padding: { top: 12, right: 12 } }, // room for a star at the edge
             scales: {
                 x: dateAxis(dates, 0.5), // half a day each side: end dots aren't cut in half
                 y: {
@@ -1107,7 +1202,7 @@ function renderOverloadChart(allSets, exercises, period, exerciseName) {
                 legend: { display: true, labels: { usePointStyle: true, boxHeight: 8, padding: 14,
                     generateLabels(chart) {
                         const items = Chart.defaults.plugins.legend.labels.generateLabels(chart);
-                        const styles = ['line', 'circle', 'line'];
+                        const styles = ['line', 'circle', 'line', legendStar];
                         items.forEach(it => {
                             const ds = chart.data.datasets[it.datasetIndex];
                             it.pointStyle = styles[it.datasetIndex];
@@ -1126,6 +1221,7 @@ function renderOverloadChart(allSets, exercises, period, exerciseName) {
                         label(ctx) {
                             if (ctx.datasetIndex === 0) return `Trend: ${ctx.raw.y} lb`;
                             if (ctx.datasetIndex === 1) return `e1RM: ${ctx.raw.y} lb`;
+                            if (ctx.datasetIndex === 3) return `Best day: ${ctx.raw.y} lb e1RM (${bestSet(ctx.raw.d)})`;
                             return `Top set: ${ctx.raw.y} lb`;
                         }
                     }
@@ -1312,9 +1408,9 @@ function updateConsistencyTab(allSets, period) {
 
     // Period window for the four stat boxes.
     let periodStartStr, periodDays, periodLabel;
-    if (PERIOD_DAYS[period]) {
-        periodDays = PERIOD_DAYS[period];
-        periodLabel = `last ${periodDays} days`;
+    if (window.periodDays(period)) {
+        periodDays = window.periodDays(period);
+        periodLabel = period === 'ytd' ? 'this year so far' : `last ${periodDays} days`;
     } else { // alltime
         const allKeys = Object.keys(workoutDatesAll).sort();
         const firstStr = allKeys.length > 0 ? allKeys[0] : todayYMD;
