@@ -836,6 +836,15 @@ function voltraToggleLoad(entry) {
         }
         if (!voltraPending(sid)) voltraKeepSet(entry);
         voltraApply(state);
+        // Unloading a logged set also releases the trainer, so the row isn't
+        // left looking unfinished ("Not loaded: tap Load"). Load re-arms it.
+        // (Only while this set is still the armed one.)
+        if (!wantLoad) {
+            fetch('/api/voltra/disarm', { method: 'POST', headers: writeHeaders(), body: JSON.stringify({ SetID: sid }) })
+                .then(function(r) { return r.ok ? r.json() : null; })
+                .then(function(st) { if (st) voltraApply(st); })
+                .catch(function() {});
+        }
     }).catch(function(e) {
         // A failed arm or load stays on the row, with Retry, until it works:
         // a 2.5 s flash was easy to miss with a hand on the cable.

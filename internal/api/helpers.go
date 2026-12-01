@@ -53,7 +53,8 @@ func ingestAuth(key, label string) gin.HandlerFunc {
 // id and the only thing it can do with it is suppress its own echoes. Empty is
 // normal and means "echo this to everyone" — that is the correct behaviour for
 // pump-cv, pump-voltra and anything hand-rolled, whose writes every browser
-// does want to see.
+// does want to see. (It also tells the workout page's own writes apart from
+// a sidecar's for the Voltra recording gate in postSet.)
 func clientID(c *gin.Context) string {
 	return c.GetHeader("X-Client-Id")
 }

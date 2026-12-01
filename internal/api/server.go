@@ -402,11 +402,13 @@ func postSet(c *gin.Context) {
 			slog.String("date", set.Date), slog.String("name", set.Name))
 		c.JSON(http.StatusForbidden, gin.H{"error": "Voltra auto-log is disabled"})
 		return
-	case set.Source == "voltra" && !voltra.Get().Recording():
+	case set.Source == "voltra" && clientID(c) == "" && !voltra.Get().Recording():
 		// Belt and braces with the sidecar's own gate. The sidecar can be
 		// mid-reconnect holding stale state, and a set recorded while the
 		// motor was not engaged at PUMP's weight would claim a load that was
-		// never applied.
+		// never applied. The workout page (it sends a client id) is exempt:
+		// it only marks a row voltra from a set the trainer reported, and
+		// Rob logs those with ✓ after he has unloaded.
 		st := voltra.Get()
 		slog.Warn("postSet: refused Voltra write — not armed and loaded",
 			slog.Int("armed_set_id", st.ArmedSetID), slog.Bool("loaded", st.Loaded))
