@@ -255,7 +255,7 @@ function renderStepsTab(period) {
             // (A line needs two points to show at all.)
             ].filter(ds => ds.type !== 'line' || ds.data.filter(v => v != null && !Number.isNaN(v)).length >= 2)
         },
-        options: { responsive: true, aspectRatio: hcAspect(), scales: { x: hcAxisOpts.x, y: hcAxisOpts.yCount('Steps') }, plugins: { legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 12 } } } } }
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: hcAxisOpts.x, y: hcAxisOpts.yCount('Steps') }, plugins: { legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 12 } } } } }
     });
 }
 
@@ -292,9 +292,6 @@ function hcThousands(v) {
 }
 const hcFmtInt = v => hcThousands(v);
 
-// hcAspect gives the wearable tab charts a taller shape on a phone, where
-// Chart.js's default 2:1 squeezes a week of bars into a thin strip.
-function hcAspect() { return window.innerWidth < 576 ? 1.25 : 2; }
 
 // ─── Heart Rate tab ─────────────────────────────────────────────────────────
 
@@ -364,7 +361,7 @@ function renderHRTab(period) {
                 { type: 'line', label: 'Resting', data: days.map(l => restMap[l] != null ? restMap[l] : null), borderColor: hcPrimary(), backgroundColor: hcPrimary(), borderWidth: 2.5, pointRadius: r.length < HC_MIN_TREND ? 4 : 2, showLine: r.length >= HC_MIN_TREND, tension: 0.3, spanGaps: true, order: 1, segment: hrGapSeg },
             ]
         },
-        options: { responsive: true, aspectRatio: hcAspect(), scales: { x: hcAxisOpts.x, y: { beginAtZero: false, grid: { display: false }, title: { display: true, text: 'Heart Rate (bpm)', font: { size: 12 }, color: hcColor('--bs-secondary-color', '#adb5bd') } } }, plugins: { legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 12 }, filter: i => i.text !== 'Min' } },
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: hcAxisOpts.x, y: { beginAtZero: false, grid: { display: false }, title: { display: true, text: 'Heart Rate (bpm)', font: { size: 12 }, color: hcColor('--bs-secondary-color', '#adb5bd') } } }, plugins: { legend: { display: true, position: 'top', labels: { boxWidth: 12, font: { size: 12 }, filter: i => i.text !== 'Min' } },
             // The band's top edge is the day's max (the legend calls the band "Range").
             tooltip: { callbacks: { label: c => (c.dataset.label === 'Range' ? 'Max' : c.dataset.label) + ': ' + c.formattedValue + ' bpm' } } } }
     });
@@ -417,7 +414,7 @@ function renderSleepTab(period) {
         type: 'bar',
         data: { labels, datasets },
         options: {
-            aspectRatio: hcAspect(),
+            maintainAspectRatio: false,
             responsive: true,
             scales: { x: Object.assign({ stacked: true }, hcAxisOpts.x), y: { stacked: true, beginAtZero: true, grid: { display: false }, title: { display: true, text: 'Hours', font: { size: 12 }, color: hcColor('--bs-secondary-color', '#adb5bd') }, ticks: { callback(v) { return v + 'h'; } } } },
             plugins: {
@@ -475,7 +472,7 @@ function renderCardioTab(period) {
     _cardioChart = new Chart(canvas, {
         type: 'bar',
         data: { labels: data.map(d => hcShortDate(d.Date)), datasets: [{ label: 'Minutes', data: data.map(d => Math.round(d.Minutes)), backgroundColor: hcPal('bar'), borderRadius: 4 }] },
-        options: { responsive: true, aspectRatio: hcAspect(), scales: { x: hcAxisOpts.x, y: hcAxisOpts.yCount('Minutes') }, plugins: { legend: { display: false }, tooltip: { callbacks: { label(c) { return data[c.dataIndex].Type + ': ' + hcFmtDur(c.raw); } } } } }
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: hcAxisOpts.x, y: hcAxisOpts.yCount('Minutes') }, plugins: { legend: { display: false }, tooltip: { callbacks: { label(c) { return data[c.dataIndex].Type + ': ' + hcFmtDur(c.raw); } } } } }
     });
 
     if (list) {
@@ -516,7 +513,7 @@ function renderActiveCalories(period) {
         type: 'bar',
         // Days with no reading keep their place on the axis.
         data: (() => { const days = hcFillDays(data); return { labels: days.map(d => hcShortDate(d.Date)), datasets: [{ label: 'Active kcal', data: days.map(d => d.missing ? null : Math.round(d.Value)), backgroundColor: hcPal('cal'), borderRadius: 4 }] }; })(),
-        options: { responsive: true, aspectRatio: hcAspect(), scales: { x: hcAxisOpts.x, y: hcAxisOpts.yCount('kcal') }, plugins: { legend: { display: false } } }
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: hcAxisOpts.x, y: hcAxisOpts.yCount('kcal') }, plugins: { legend: { display: false } } }
     });
 }
 

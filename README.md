@@ -35,7 +35,7 @@
 |---|
 | ![Stats Grip & Hang](assets/screenshot-stats-grip.png) |
 
-The Stats page groups its thirteen tabs into four sections: **Training** (Distribution, Weight Moved, Overload, Balance), **Progress** (Records, Consistency, Recovery), **Body** (Body Weight, Grip & Hang) and **Wearable** (Steps, Heart Rate, Sleep, Cardio). On phones a single grouped picker replaces the section buttons.
+The Stats page groups its thirteen tabs into four sections: **Training** (Distribution, Weight Moved, Overload, Balance), **Progress** (Records, Consistency, Recovery), **Body** (Body Weight, Grip & Hang) and **Wearable** (Steps, Heart Rate, Sleep, Cardio). On phones a single grouped picker replaces the section buttons. The time range (last 7, 30 or 365 days, year to date, or all time) applies to every tab that uses one. Overload marks the best day in the range with a star and a guide line at its estimated 1RM.
 
 - [Architecture](#architecture)
 - [Configuration](#configuration)

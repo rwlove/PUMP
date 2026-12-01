@@ -109,16 +109,18 @@
       <div class="stats-section-group stats-period-group" id="global-period-btns" role="group" aria-label="Time range">
         <button type="button" class="stats-section-btn active" aria-pressed="true" data-period="weekly" onclick="setGlobalPeriod('weekly')">Last 7 days</button>
         <button type="button" class="stats-section-btn" aria-pressed="false" data-period="monthly" onclick="setGlobalPeriod('monthly')">Last 30 days</button>
+        <button type="button" class="stats-section-btn" aria-pressed="false" data-period="ytd" onclick="setGlobalPeriod('ytd')">Year to date</button>
         <button type="button" class="stats-section-btn" aria-pressed="false" data-period="annual" onclick="setGlobalPeriod('annual')">Last 365 days</button>
         <button type="button" class="stats-section-btn" aria-pressed="false" data-period="alltime" onclick="setGlobalPeriod('alltime')">All time</button>
       </div>
-      <!-- Phones: the four pills become one compact select (stats.css swaps
+      <!-- Phones: the five pills become one compact select (stats.css swaps
            them below 576px). Both drive setGlobalPeriod and stay in sync. -->
       <div class="stats-period-select-wrap" id="period-select-wrap">
         <label for="period-select" class="visually-hidden">Time range</label>
         <select id="period-select" class="form-select form-select-sm stats-period-select" onchange="setGlobalPeriod(this.value)">
           <option value="weekly" selected>Last 7 days</option>
           <option value="monthly">Last 30 days</option>
+          <option value="ytd">Year to date</option>
           <option value="annual">Last 365 days</option>
           <option value="alltime">All time</option>
         </select>
@@ -201,7 +203,7 @@
                   <h2 class="panel-title">Sets per Day</h2>
                 </div>
                 <div class="panel-body">
-                  <canvas id="daily-sets-chart" class="stats-chart" role="img" aria-label="Sets logged per day in the selected period"></canvas>
+                  <div class="stats-chart-box" style="--chart-aspect:1.6;--chart-aspect-sm:1.6"><canvas id="daily-sets-chart" role="img" aria-label="Sets logged per day in the selected period"></canvas></div>
                   <p class="stats-empty" id="daily-sets-no-data" hidden>No sets logged in this period.</p>
                 </div>
               </div>
@@ -229,7 +231,7 @@
                   <p class="stats-empty" id="volume-no-exercises" hidden>No exercises performed in this period. Try a longer time range.</p>
                 </div>
                 <div class="panel-body">
-                  <canvas id="volume-chart" class="stats-chart" role="img" aria-label="Weight moved per day, stacked by set"></canvas>
+                  <div class="stats-chart-box"><canvas id="volume-chart" role="img" aria-label="Weight moved per day, stacked by set"></canvas></div>
                   <p class="stats-empty" id="volume-no-data" hidden>No data for this exercise in the selected period.</p>
                 </div>
               </div>
@@ -250,7 +252,7 @@
                 </div>
                 <div class="panel-body">
                   <p class="stats-note mt-0 mb-2" id="weight-widened" hidden></p>
-                  <canvas id="stats-body-weight" class="stats-chart" role="img" aria-label="Body weight over the selected period"></canvas>
+                  <div class="stats-chart-box"><canvas id="stats-body-weight" role="img" aria-label="Body weight over the selected period"></canvas></div>
                   <p class="stats-empty" id="weight-no-data" hidden>No weigh-ins in this period. Try a longer time range.</p>
                 </div>
               </div>
@@ -333,8 +335,9 @@
                   <p class="stats-note" id="overload-widened" hidden></p>
                 </div>
                 <div class="panel-body">
-                  <canvas id="overload-chart" class="stats-chart" role="img" aria-label="Estimated one-rep max over time"></canvas>
+                  <div class="stats-chart-box"><canvas id="overload-chart" role="img" aria-label="Estimated one-rep max over time"></canvas></div>
                   <p class="stats-empty" id="overload-no-data" hidden>No weighted sets logged for this exercise yet.</p>
+                  <p class="overload-best mb-0 mt-2" id="overload-best" hidden></p>
                   <details class="stats-note mb-0 mt-2 note-more">
                     <summary>e1RM: the heaviest weight you could likely lift once.</summary>
                     <p class="mt-2 mb-0">Worked out from a set’s weight and reps with the Epley formula: weight × (1 + reps ÷ 30). The trend line is your best e1RM over the trailing 28 days, so one light day doesn’t read as a drop. Points are spaced by date; a dotted stretch means no sessions for over 28 days.</p>
@@ -475,7 +478,7 @@
                     <div class="col-4"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label" id="steps-avg-label">Avg / day</div><div id="steps-avg" class="fw-bold fs-4 stat-value">–</div></div></div>
                     <div class="col-4"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label">Best day</div><div id="steps-best" class="fw-bold fs-4 stat-value">–</div></div></div>
                   </div>
-                  <canvas id="steps-chart" style="max-height:320px;" role="img" aria-describedby="steps-chart-summary" aria-label="Daily steps with 7-day average"></canvas>
+                  <div class="stats-chart-box" style="--chart-max:320px"><canvas id="steps-chart" role="img" aria-describedby="steps-chart-summary" aria-label="Daily steps with 7-day average"></canvas></div>
                   <p class="visually-hidden" id="steps-chart-summary"></p>
                   <p class="stats-empty" id="steps-no-data" style="display:none;">No step data in this period yet.</p>
                 </div>
@@ -501,7 +504,7 @@
                     <div class="col-4"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label">Resting, last 7 days</div><div id="hr-resting-avg" class="fw-bold fs-4 stat-value">–</div></div></div>
                     <div class="col-4"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label">Range today</div><div id="hr-range" class="fw-bold fs-4 stat-value">–</div></div></div>
                   </div>
-                  <canvas id="hr-chart" style="max-height:320px;" role="img" aria-describedby="hr-chart-summary" aria-label="Resting heart rate trend with daily range"></canvas>
+                  <div class="stats-chart-box" style="--chart-max:320px"><canvas id="hr-chart" role="img" aria-describedby="hr-chart-summary" aria-label="Resting heart rate trend with daily range"></canvas></div>
                   <p class="visually-hidden" id="hr-chart-summary"></p>
                   <p class="stats-empty" id="hr-no-data" style="display:none;">No heart-rate readings in this period. If the tiles above are empty too, your tracker hasn't sent any yet.</p>
                 </div>
@@ -531,7 +534,7 @@
                     <div class="col-6"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label">Bedtime</div><div id="sleep-bedtime" class="fw-bold fs-4 stat-value">–</div></div></div>
                     <div class="col-6"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label">Wake</div><div id="sleep-waketime" class="fw-bold fs-4 stat-value">–</div></div></div>
                   </div>
-                  <canvas id="sleep-chart" style="max-height:320px;" role="img" aria-describedby="sleep-chart-summary" aria-label="Nightly sleep duration by stage"></canvas>
+                  <div class="stats-chart-box" style="--chart-max:320px"><canvas id="sleep-chart" role="img" aria-describedby="sleep-chart-summary" aria-label="Nightly sleep duration by stage"></canvas></div>
                   <p class="visually-hidden" id="sleep-chart-summary"></p>
                   <p class="stats-empty" id="sleep-no-data" style="display:none;">No sleep data in this period yet.</p>
                 </div>
@@ -556,7 +559,7 @@
                     <div class="col-6"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label">Today</div><div id="cal-today" class="fw-bold fs-4 stat-value">–</div></div></div>
                     <div class="col-6"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label">Daily avg</div><div id="cal-avg" class="fw-bold fs-4 stat-value">–</div></div></div>
                   </div>
-                  <canvas id="cal-chart" style="max-height:260px;" role="img" aria-describedby="cal-chart-summary" aria-label="Daily active calories"></canvas>
+                  <div class="stats-chart-box" style="--chart-max:260px"><canvas id="cal-chart" role="img" aria-describedby="cal-chart-summary" aria-label="Daily active calories"></canvas></div>
                   <p class="visually-hidden" id="cal-chart-summary"></p>
                   <p class="stats-empty" id="cal-no-data" style="display:none;">No active-calorie data in this period.</p>
                 </div>
@@ -571,7 +574,7 @@
                     <div class="col-4"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label">Total minutes</div><div id="cardio-mins" class="fw-bold fs-4 stat-value">–</div></div></div>
                     <div class="col-4"><div class="p-3 rounded-3 bg-body-secondary text-center"><div class="stat-label">Distance</div><div id="cardio-dist" class="fw-bold fs-4 stat-value">–</div></div></div>
                   </div>
-                  <canvas id="cardio-chart" style="max-height:300px;" role="img" aria-describedby="cardio-chart-summary" aria-label="Cardio minutes per session"></canvas>
+                  <div class="stats-chart-box" style="--chart-max:300px"><canvas id="cardio-chart" role="img" aria-describedby="cardio-chart-summary" aria-label="Cardio minutes per session"></canvas></div>
                   <p class="visually-hidden" id="cardio-chart-summary"></p>
                   <p class="stats-empty" id="cardio-no-data" style="display:none;">No cardio sessions in this period yet. Per-session cardio appears here once workout sessions are recorded in Health Connect.</p>
                 </div>
