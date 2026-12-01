@@ -106,6 +106,13 @@ var _ store.Store = (*gateStore)(nil)
 // config, returning the status code and the store.
 func postSetWithConf(t *testing.T, cfg models.Conf, source string) (int, *gateStore) {
 	t.Helper()
+	return postSetAs(t, cfg, source, "")
+}
+
+// postSetAs posts as a client: the workout page sends X-Client-Id, a sidecar
+// doesn't.
+func postSetAs(t *testing.T, cfg models.Conf, source, client string) (int, *gateStore) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	prevStore := dataStore
@@ -131,6 +138,9 @@ func postSetWithConf(t *testing.T, cfg models.Conf, source string) (int, *gateSt
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/api/sets", strings.NewReader(string(body)))
 	req.Header.Set("Content-Type", "application/json")
+	if client != "" {
+		req.Header.Set("X-Client-Id", client)
+	}
 	r.ServeHTTP(w, req)
 	return w.Code, gs
 }
@@ -189,6 +199,23 @@ func TestPostSet_VoltraRefusedWhenNothingArmed(t *testing.T) {
 	}
 	if len(gs.inserted) != 0 {
 		t.Fatalf("wrote %d sets with nothing armed", len(gs.inserted))
+	}
+}
+
+// A set the trainer reported is logged from the page with ✓, often after Rob
+// has unloaded; the recording gate is for sidecar writes, not the page's.
+// The auto-log toggle still applies.
+func TestPostSet_PageVoltraWriteAcceptedAfterUnload(t *testing.T) {
+	t.Cleanup(voltra.Reset)
+	voltra.Arm(1, "70") // armed, unloaded
+
+	code, gs := postSetAs(t, models.Conf{VoltraAutoLog: true}, "voltra", "page-1")
+	if code != http.StatusCreated || len(gs.inserted) != 1 {
+		t.Fatalf("status = %d, wrote %d; want %d and 1", code, len(gs.inserted), http.StatusCreated)
+	}
+	code, gs = postSetAs(t, models.Conf{VoltraAutoLog: false}, "voltra", "page-1")
+	if code != http.StatusForbidden || len(gs.inserted) != 0 {
+		t.Fatalf("auto-log off: status = %d, wrote %d; want %d and 0", code, len(gs.inserted), http.StatusForbidden)
 	}
 }
 
