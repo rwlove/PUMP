@@ -52,6 +52,7 @@ func RegisterRoutes(r *gin.Engine, s *store.PostgresStore) {
 	r.GET("/library/", gzipPage, libraryHandler)
 	r.GET("/health/", gzipPage, healthHandler)
 	r.GET("/wall/", gzipPage, wallHandler)
+	r.GET("/gym/", gzipPage, gymHandler)
 
 	// Browser-facing proxy to pump-cv for the admin panel's live data.
 	r.Any("/api/cv/*path", pumpCVProxyHandler)

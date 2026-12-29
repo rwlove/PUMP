@@ -683,17 +683,12 @@
     es.onopen = () => { wallConnected = true; updateStatus(); };
     es.onerror = () => { wallConnected = false; updateStatus(); };
 
-    es.addEventListener('wake',  () => document.body.classList.remove('sleeping'));
-    es.addEventListener('sleep', () => document.body.classList.add('sleeping'));
-
-    es.addEventListener('build_changed', ev => {
-      const e = JSON.parse(ev.data);
-      if (e.data && window._wallBuildSHA && e.data !== window._wallBuildSHA) {
-        console.info('wall: build changed (' + window._wallBuildSHA + ' → ' + e.data + '), reloading');
-        // Small jitter so a fleet of kiosks doesn't all reload in the
-        // exact same instant if we ever have more than one.
-        setTimeout(() => location.reload(), 500 + Math.random() * 1500);
-      }
+    // wake / sleep / build_changed handling is shared with /gym/ (wall-events.js).
+    attachWallEvents(es, {
+      buildSHA: window._wallBuildSHA,
+      onWake:  () => document.body.classList.remove('sleeping'),
+      onSleep: () => document.body.classList.add('sleeping'),
+      tag: 'wall',
     });
   }
 

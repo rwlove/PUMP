@@ -1,0 +1,142 @@
+# Gym touchscreen kiosk
+
+A wall-mounted 32" 1920×1080 capacitive touch monitor in the gym, driven by a
+small Linux PC running a browser in kiosk mode, pointed at PUMP's `/gym/` page.
+
+The PC is a **thin client** of the one PUMP deployment. It runs no PUMP
+instance and no database: a second instance would either split the data or
+double the MQTT treadmill and Voltra consumers, and both of those duplicate
+auto-logged rows.
+
+```
+touch monitor ──HDMI + USB──▶ kiosk PC (sway + Chromium --kiosk)
+                                   │  https
+                                   ▼
+                     auth proxy ──▶ pump :8080 ──▶ PostgreSQL
+```
+
+## The page
+
+`/gym/` renders the workout page's own templates (`internal/web/templates/workout.html`)
+and runs its scripts (`index.js`, `voltra.js`) unchanged, so every logging
+operation behaves exactly as on `/`. `gym.css` lays the pieces out as three
+columns (picker | log | context) that each scroll on their own, and `gym.js`
+adds the kiosk extras:
+
+| Feature | Behaviour |
+|---|---|
+| Number entry | Tapping a number opens a keypad: digits, −/+ (5 lb for weight, 1 lb on a Voltra exercise, 1 for reps), **Next** to the set's next field, **Log set** (taps the row's ✓). It types into the field and fires real `input`/`change` events, so index.js's own handlers save the value. Fields ask for no soft keyboard (`inputmode="none"`); a USB keyboard still works. |
+| Rest timer | Starts when a set is logged with ✓ or a Voltra set completes. −30 / +30 adjusts it; the length chosen for an exercise is remembered on that screen (`localStorage`). Beeps three times at zero through the monitor's speakers. |
+| Current exercise | Picks, in order: the set armed on the Voltra; an exercise picked or a row touched in the last two minutes; the row index.js marks as the next set (`.is-next`); the last set logged; the first unfinished planned exercise. Shows the planned target and set count, today's sets of it (dashed = still to do), and the most recent earlier day's sets. Its group in the log gets an outline. |
+| Standby | `POST /api/wall/sleep` blacks the page out; `POST /api/wall/wake` or a tap brings it back, switching to today if the day has changed. The same stream's `build_changed` event reloads the page when a new image is deployed. |
+
+## Kiosk PC
+
+**Hardware.** Any x86-64 box with an Intel 6th-gen-or-newer iGPU, 4–8 GB RAM,
+a 64 GB+ SSD, HDMI or DisplayPort, USB-A for the touch cable, and wired
+Ethernet. Fanless or near-silent preferred. ARM Kodi-style boxes are a poor
+fit: Chromium on their GPU stacks is slow. Set **power on after AC loss** in the
+firmware so the kiosk comes back by itself after an outage.
+
+**OS.** A minimal Debian or Fedora install with an auto-login kiosk user, the
+`sway` Wayland compositor and Chromium. No desktop environment.
+
+`~/.config/sway/config` for the kiosk user:
+
+```
+# One full-screen app on black; no bar, no window borders.
+output * bg #000000 solid_color
+default_border none
+# Touch maps onto the monitor it belongs to (check the name: swaymsg -t get_outputs).
+input type:touch map_to_output HDMI-A-1
+# Hide the pointer; touches don't need one.
+seat * hide_cursor 1000
+# No swayidle: the screen is switched by Home Assistant (below), not by idleness.
+
+# The browser, restarted if it ever exits.
+exec sh -c 'while true; do chromium \
+  --kiosk --ozone-platform=wayland \
+  --noerrdialogs --disable-session-crashed-bubble --disable-infobars \
+  --disable-pinch --overscroll-history-navigation=0 \
+  --autoplay-policy=no-user-gesture-required \
+  --check-for-update-interval=31536000 \
+  https://pump.example.com/gym/; sleep 2; done'
+```
+
+`--autoplay-policy` lets the rest-timer beep play even when the first tap of
+the session wasn't on the page.
+
+**Signing in.** PUMP has no auth of its own; the gateway's auth proxy fronts
+it. Plug in a USB keyboard once, sign in with "remember me", and unplug it. The
+Chromium profile persists the session. If it ever expires (the proxy's
+remember-me lifetime), the page shows the login screen until you sign in again.
+
+## Panel power: off when the gym is empty
+
+The screen follows Home Assistant's gym state (`input_boolean.gym`), not the
+page. Leave the PC running all the time; only the panel is switched, so waking
+is instant.
+
+1. **On the kiosk:** expose a switch to Home Assistant that runs
+   `swaymsg 'output * power on'` / `swaymsg 'output * power off'` (sway ≥ 1.8;
+   older releases call it `dpms`), with its state read back from
+   `swaymsg -t get_outputs`. Either use a Linux Home Assistant agent with
+   custom MQTT commands (e.g. go-hass-agent), or a small MQTT loop as the kiosk
+   user:
+
+   ```sh
+   mosquitto_sub -h <broker> -t gym/display/set | while read -r cmd; do
+     case "$cmd" in
+       ON)  swaymsg 'output * power on'  ;;
+       OFF) swaymsg 'output * power off' ;;
+       *)   continue ;;
+     esac
+     mosquitto_pub -h <broker> -r -t gym/display/state -m "$cmd"
+   done
+   ```
+
+   with a matching `mqtt` switch in Home Assistant (`command_topic:
+   gym/display/set`, `state_topic: gym/display/state`).
+
+2. **In Home Assistant:** an automation turns that switch on and off with
+   `input_boolean.gym`:
+
+   ```yaml
+   - alias: Gym display follows the gym
+     triggers:
+       - trigger: state
+         entity_id: input_boolean.gym
+         to: ["on", "off"]
+     actions:
+       - action: "switch.turn_{{ trigger.to_state.state }}"
+         target:
+           entity_id: switch.gym_display
+   ```
+
+**Check the panel really goes dark.** Some signage monitors keep their
+backlight on with a "No signal" card when the input stops. If this one does,
+in order of preference:
+
+1. `ddcutil setvcp D6 04` (DDC/CI power off), if the monitor supports DDC/CI.
+2. Black instead of off: move Chromium to sway's scratchpad
+   (`swaymsg '[app_id="chromium"] move scratchpad'`) over the black background,
+   and `scratchpad show` it back on wake.
+3. A smart plug on the monitor, once you've confirmed the monitor powers back
+   on by itself when AC returns.
+
+## Dependencies
+
+The screen needs the cluster, the auth proxy and the gateway, the same as a
+phone. Switching the panel also needs Home Assistant, the MQTT broker, and
+whatever sets `input_boolean.gym`. If PUMP is down, the page shows the
+browser's error until it's back; `keepOpen` reconnects its live streams when it
+is.
+
+## Status
+
+- **`/gym/` page:** built and verified in headless Chrome at 1920×1080 with
+  touch emulation, on a copy of the production database. Verified: plan
+  loading, keypad entry, Log set, rest timer, current-exercise tracking,
+  standby, and self-reload on deploy.
+- **Kiosk PC and panel power:** not yet set up. The hardware isn't chosen, and
+  the DPMS behaviour of this monitor hasn't been checked.

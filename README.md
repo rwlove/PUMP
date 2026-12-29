@@ -11,6 +11,10 @@
 |---|
 | ![Exercise Library](assets/screenshot-library.png) |
 
+| Gym touchscreen (`/gym/`) — the workout page laid out for a wall-mounted 1920×1080 touch display |
+|---|
+| ![Gym touchscreen](assets/screenshot-gym.png) |
+
 | Overall Health | Workout | Stats: Distribution |
 |---|---|---|
 | ![Overall Health](assets/screenshot-health.png) | ![Workout](assets/screenshot-workout.png) | ![Stats Distribution](assets/screenshot-stats-overview.png) |
@@ -53,6 +57,8 @@ There is no separate API or frontend port — all traffic goes through `:8080`.
 | Path prefix | Purpose |
 |---|---|
 | `/` | Web UI (HTML, CSS, JS) |
+| `/gym/` | Gym touchscreen page — the workout page for a wall-mounted landscape touch display ([below](#gym-touchscreen-gym)) |
+| `/wall/` | Read-only wall view and camera-calibration wizard for the `pump-cv` sidecar |
 | `/api/` | JSON REST API (used by `pump-cv` and other in-cluster integrations) |
 
 Use image `ghcr.io/rwlove/pump`. Set `POSTGRES_DSN`. Front the deployment with an OIDC reverse proxy (e.g. `oauth2-proxy`) on the gateway — pump itself ships with no inbound auth.
@@ -131,6 +137,17 @@ Cardio sessions can also be captured **directly from the gym treadmill** with no
 ### Training plans (prescription layer)
 
 A coach — a person or an external agent — can author a training block (a **program** of prescribed sessions and items) through a REST API. Because the athlete trains autoregulated — by feel, no schedule — the sessions form a repeating **queue** in rotation order rather than being calendar-dated: the workout page presents the **next session in the queue** as a plan header, and a **"Start plan"** button (labelled with the session, e.g. "Start Legs", beside the always-available "Routines" picker) loads that session's exercises, sets, and reps into the log like a saved routine, which the athlete adjusts and saves as usual. A split **day picker** jumps to a different session, and a **"Mark complete"** control advances the queue to the next session. The athlete's post-session feedback (session RPE + a next-day 0–3 soreness rating) is captured from the page's **Rate session** button. Plan authoring writes are gated by `PLAN_INGEST_KEY`; reads are open. PUMP presents plans — it does not do the programming, and there is no in-app plan editor. Full endpoint contract and a worked authoring example: [`docs/prescription-api.md`](docs/prescription-api.md).
+
+### Gym touchscreen (`/gym/`)
+
+`/gym/` is the workout page laid out for a wall-mounted 1920×1080 landscape touchscreen driven by a small kiosk PC: exercise picker, today's log and a context column side by side, each scrolling on its own, with no page scroll. It renders the workout page's own templates and scripts, so every logging operation (plan loading, ✓, edits, deletes, Voltra load, live sync with a phone) behaves exactly as on `/`. On top of that it adds:
+
+- **On-screen number entry.** A kiosk has no soft keyboard, so tapping a weight or reps opens a keypad (digits, −/+ steps, *Next* to the reps, *Log set*). It types into the field like a keyboard would, so the page's normal autosave handles it.
+- **Rest timer.** Starts when a set is logged (✓, or a Voltra set completing), beeps at zero, and remembers the rest length chosen for each exercise on that screen.
+- **Current exercise.** What to do now (the set on the trainer, else the row just touched, else the next set to log, else the next planned exercise), the planned target and set count, today's sets of it, and what was done last time.
+- **Standby.** A black screen on `POST /api/wall/sleep` (tap to wake), and a self-reload when a new build is deployed.
+
+Kiosk hardware, browser setup and switching the panel off with the room: [`docs/gym-kiosk.md`](docs/gym-kiosk.md).
 
 ## Configuration
 

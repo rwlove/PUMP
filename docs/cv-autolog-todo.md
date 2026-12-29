@@ -15,7 +15,7 @@ as of `pump-v0.0.82` / `pump-cv-v0.3.0`. Companion to
 - Demo CLI (`python -m pump_cv.scripts.demo`) lets you exercise the wall view + admin panel against synthetic CV writes today, without cameras.
 - Camera install plan is finalized (right-wall placement, both upper corners, side-on profile views).
 - **Cameras have been purchased: 2× Reolink CX810 (4K ColorX bullet, F1.0, PoE).** Awaiting delivery.
-- **Touchscreen NOT yet ordered:** Iiyama ProLite TF3239MSC-B1AG (32") plus a VESA full-motion mount (e.g. ECHOGEAR EGMF2 or VideoSecu MW365B2H). ~$1100 + $40.
+- **Touchscreen bought 2026-12-29:** TouchWo 32" capacitive 10-point touch monitor (1920×1080, USB touch, HDMI/DP, built-in speakers), in place of the Iiyama TF3239MSC-B1AG. It runs the `/gym/` page; see [`gym-kiosk.md`](gym-kiosk.md). VESA full-motion mount (e.g. ECHOGEAR EGMF2 or VideoSecu MW365B2H) still to get.
 - **Mini-PC, PoE switch, Cat6 supply already on hand.**
 - **Foamcore + chessboard PDF for calibration:** ~$5; print at home from Mark Hedley Jones's [free PDF generator](https://markhedleyjones.com/projects/calibration-checkerboard-collection).
 
@@ -48,7 +48,7 @@ as of `pump-v0.0.82` / `pump-cv-v0.3.0`. Companion to
 | Camera count | 2 |
 | Camera model | Reolink CX810 (4K ColorX bullet PoE) |
 | Camera placement | Right wall, both upper corners, ~62-78° angular separation, side-on profile views |
-| Touchscreen size | 32" (TF3239MSC-B1AG); 4K not needed at 3-4 ft viewing distance |
+| Touchscreen size | 32" 1080p (TouchWo, bought 2026-12-29); 4K not needed at 3-4 ft viewing distance |
 | Touchscreen mount | VESA 200×200 full-motion (ECHOGEAR or VideoSecu) |
 | Wall view layout | Data left ~40%, looping clip right ~60%, current set highlighted |
 | Per-set camera selection | Highest mean keypoint confidence (deferred — Phase 2 polish) |
@@ -63,16 +63,17 @@ as of `pump-v0.0.82` / `pump-cv-v0.3.0`. Companion to
 
 ## Hardware install (operator)
 
-- [x] Decide on touchscreen model and size (Iiyama TF3239MSC-B1AG, 32")
+- [x] Decide on touchscreen model and size (32"; TouchWo capacitive, replacing the Iiyama TF3239MSC-B1AG plan)
 - [x] Decide on camera model and count (2× Reolink CX810)
 - [x] Decide on camera placement (right wall upper corners)
 - [x] Purchase cameras
-- [ ] Order touchscreen (Iiyama TF3239MSC-B1AG, ~$1100) + VESA mount
+- [x] Order touchscreen (TouchWo 32", 2026-12-29)
+- [ ] Order VESA mount
 - [ ] Print + assemble chessboard target on rigid foamcore
 - [ ] Mount cameras (start with 3M VHB tape, swap to drywall screws once placement confirmed)
 - [ ] Run Cat6 from each camera to existing PoE switch
 - [ ] Configure cameras via web UI: change passwords, disable P2P/cloud, set RTSP
-- [ ] Set up mini-PC (Debian/Ubuntu + Chromium kiosk pointed at `https://pump.<your-domain>/wall/`)
+- [ ] Set up mini-PC (sway + Chromium kiosk pointed at `https://pump.<your-domain>/gym/`; see [`gym-kiosk.md`](gym-kiosk.md))
 - [ ] Wall-mount the touchscreen + connect mini-PC via HDMI + USB
 - [ ] Network-isolate cameras on a no-WAN VLAN (firewall rule or separate VLAN)
 
@@ -159,7 +160,7 @@ as of `pump-v0.0.82` / `pump-cv-v0.3.0`. Companion to
 
 | # | Item | Source | Approx | Status |
 |---|---|---|---|---|
-| 1 | Iiyama ProLite TF3239MSC-B1AG (32" PCAP) | [Assured Systems](https://www.assured-systems.com/iiyama-prolite-tf3239msc-b1ag-32-12pt-open-frame-pcap-interactive-large-format-display/) | ~$1100 | Not ordered |
+| 1 | TouchWo 32" capacitive touch monitor (1080p), replacing the Iiyama ProLite TF3239MSC-B1AG | Amazon | ~$680 | **Purchased** 2026-12-29 |
 | 2 | 2× Reolink CX810 (4K ColorX PoE) | [Amazon](https://www.amazon.com/REOLINK-CX810-Technology-Detection-Spotlight/dp/B0CX1QCQNX) | ~$200 | **Purchased** |
 | 3 | VESA 200×200 full-motion mount | [VideoSecu MW365B2H](https://www.videosecu.com/mw365b2/) or [ECHOGEAR EGMF2](https://www.echogear.com/tv-mounts/full-motion-tv-wall-mount-for-32-60-tvs-egmf2/) | $30-80 | Not ordered |
 | 4 | Cat6 patch cables | Any | $10-25 | On hand |

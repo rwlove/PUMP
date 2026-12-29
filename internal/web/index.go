@@ -14,6 +14,19 @@ import (
 )
 
 func indexHandler(c *gin.Context) {
+	guiData, ok := workoutGuiData(c, "indexHandler")
+	if !ok {
+		return
+	}
+	c.HTML(http.StatusOK, "index.html", guiData)
+}
+
+// workoutGuiData loads everything the workout page renders: the catalog in
+// picker order, the display window of sets, body weights, routines, and the
+// training queue. Shared by the workout page (/) and the gym touchscreen page
+// (/gym/), which render the same partials (templates/workout.html) in
+// different layouts. ok is false once a 500 has already been written.
+func workoutGuiData(c *gin.Context, caller string) (models.GuiData, bool) {
 	cfg := conf.Get()
 
 	// The main page only needs sets covering the display window — the picker's
@@ -25,17 +38,17 @@ func indexHandler(c *gin.Context) {
 	}
 	fetchCutoff := time.Now().AddDate(0, 0, -days).Format("2006-01-02")
 
-	exs, ok := selectExOr500(c, "indexHandler")
+	exs, ok := selectExOr500(c, caller)
 	if !ok {
-		return
+		return models.GuiData{}, false
 	}
-	sets, ok := selectSetsSinceOr500(c, "indexHandler", fetchCutoff)
+	sets, ok := selectSetsSinceOr500(c, caller, fetchCutoff)
 	if !ok {
-		return
+		return models.GuiData{}, false
 	}
-	weights, ok := selectWeightsOr500(c, "indexHandler")
+	weights, ok := selectWeightsOr500(c, caller)
 	if !ok {
-		return
+		return models.GuiData{}, false
 	}
 
 	// Backfill colors for any exercise that lacks one (one-time operation).
@@ -47,7 +60,7 @@ func indexHandler(c *gin.Context) {
 		}
 	}
 
-	sortExsByRecency(exs, lastPerformed(c, "indexHandler"))
+	sortExsByRecency(exs, lastPerformed(c, caller))
 	fillBlankGroups(exs)
 
 	// Limit sets sent to the main page to the configured display window.
@@ -63,15 +76,15 @@ func indexHandler(c *gin.Context) {
 		return weights[i].Date < weights[j].Date
 	})
 
-	muscles := selectMusclesSoft(c, "indexHandler")
+	muscles := selectMusclesSoft(c, caller)
 
 	var guiData models.GuiData
 	guiData.Config = cfg
 	guiData.ExData.Exs = exs
 	guiData.ExData.Sets = displaySets
 	guiData.ExData.Weight = weights
-	guiData.GroupMap = orderedGroups(selectGroupsSoft(c, "indexHandler"), exs, muscles)
-	guiData.Routines = selectRoutinesSoft(c, "indexHandler")
+	guiData.GroupMap = orderedGroups(selectGroupsSoft(c, caller), exs, muscles)
+	guiData.Routines = selectRoutinesSoft(c, caller)
 	guiData.Muscles = muscles
 	guiData.ServerDate = time.Now().Format("2006-01-02")
 	guiData.DisplayCutoff = cutoff
@@ -79,12 +92,11 @@ func indexHandler(c *gin.Context) {
 	// loads, the rotation for the picker, and the next-up label. Non-nil adds
 	// the button + picker + plan header alongside the always-present routine
 	// picker; nil is a freestyle state. Soft-degrades to nil on any error.
-	guiData.Queue = currentQueue(c, "indexHandler")
+	guiData.Queue = currentQueue(c, caller)
 	// Day→completed-session bindings: a completed day renders frozen on what
 	// was performed instead of re-resolving to the cursor's next-up session.
-	guiData.Completions = currentCompletions(c, "indexHandler")
-
-	c.HTML(http.StatusOK, "index.html", guiData)
+	guiData.Completions = currentCompletions(c, caller)
+	return guiData, true
 }
 
 // buildGroupList returns unique group names in first-seen order from exs.
