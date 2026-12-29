@@ -159,6 +159,10 @@ func registerRoutes(r *gin.Engine) {
 
 	// Config
 	r.GET("/api/config", getConfig)
+
+	// Gym touchscreen: one exercise's history, records, trend, muscle sets
+	// and recovery, from full history (read-only).
+	r.GET("/api/gym/context", getGymContext)
 	r.PUT("/api/config", putConfig)
 
 	// Wall display
