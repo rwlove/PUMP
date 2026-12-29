@@ -30,6 +30,27 @@ adds the kiosk extras:
 | Current exercise | Picks, in order: the set armed on the Voltra; an exercise picked or a row touched in the last two minutes; the row index.js marks as the next set (`.is-next`); the last set logged; the first unfinished planned exercise. Shows the planned target and set count, today's sets of it (dashed = still to do), and the most recent earlier day's sets. Its group in the log gets an outline. |
 | Standby | `POST /api/wall/sleep` blacks the page out; `POST /api/wall/wake` or a tap brings it back, switching to today if the day has changed. The same stream's `build_changed` event reloads the page when a new image is deployed. |
 
+### Exercise context API
+
+`GET /api/gym/context?name=<exercise>[&date=YYYY-MM-DD]` returns, from full
+history, what the context column needs about one exercise. The workout page
+itself only carries its display window. `date` is the day being viewed and
+defaults to the server's today. Nothing dated after it counts, and neither do
+pending (unconfirmed camera) sets.
+
+| Field | Contents | Same as |
+|---|---|---|
+| `Exercise` | Catalog entry and its focus muscles (primary first) | Library |
+| `History` | The last 5 earlier sessions' sets, newest first | — |
+| `Records` | All-time best estimated 1RM (Epley, `w × (1 + r/30)`) and heaviest set | Stats › Records |
+| `Trend` | Each day's best e1RM over the last 90 days | Stats › Overload |
+| `Body` | Sets credited to each of the exercise's muscles by any exercise over 7 days, primary ×1, secondary ×0.5 | Stats › Balance (muscles) |
+| `Recovery` | Days since, typical interval (median of the last 8 gaps, from 3 sessions) and Fresh / Due / Overdue / New | Stats › Recovery |
+
+The name is matched exactly, so stray whitespace in a catalog name must be
+sent as stored. Read-only, and not gated: like the rest of `/api/`, it sits
+behind the gateway's auth.
+
 ## Kiosk PC
 
 **Hardware.** Any x86-64 box with an Intel 6th-gen-or-newer iGPU, 4–8 GB RAM,
@@ -138,5 +159,8 @@ is.
   touch emulation, on a copy of the production database. Verified: plan
   loading, keypad entry, Log set, rest timer, current-exercise tracking,
   standby, and self-reload on deploy.
+- **Exercise context API:** checked against the Stats page's own functions on
+  the same production copy. Records, trend, muscle sets and recovery agree for
+  every trained exercise. The page doesn't show it yet.
 - **Kiosk PC and panel power:** not yet set up. The hardware isn't chosen, and
   the DPMS behaviour of this monitor hasn't been checked.
