@@ -96,6 +96,7 @@ Complete all steps in order before running `git tag`:
 Take fresh screenshots of every page and tab at 1280×900 using the running preview server's CDP endpoint (see the Node.js CDP helper pattern established in this repo). Update all images in `assets/` — the authoritative set is whatever the README's screenshot table embeds; currently:
 
 - `screenshot-workout.png` — main workout page (`/`)
+- `screenshot-gym.png` — gym touchscreen page (`/gym/`), shot at **1920×1080** (the display it is built for), on a training day like the workout page
 - `screenshot-health.png` — Overall Health dashboard (`/health/`)
 - `screenshot-config.png` — Settings page (`/config/`)
 - `screenshot-library.png` — Exercise Library page (`/library/`)

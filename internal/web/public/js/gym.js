@@ -1,0 +1,548 @@
+// Gym touchscreen page (/gym/) — the kiosk extras on top of the workout page.
+//
+// index.js and voltra.js run the page exactly as on the phone (same partials,
+// same DOM contract), so this file never saves anything itself. It adds:
+//
+//   - a clock, and kiosk hardening (no long-press menu, screen kept awake);
+//   - on-screen number entry: a kiosk has no soft keyboard, so tapping a
+//     number opens a keypad that types into the field with real input/change
+//     events, which index.js's own handlers save;
+//   - a rest timer that starts when a set is logged (✓, or a Voltra set
+//     completing) and beeps at zero;
+//   - the current-exercise panel: what to do now, today's sets of it, and
+//     what was done last time;
+//   - wake/sleep and self-reload on deploy, from /api/wall/stream.
+(function () {
+  'use strict';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var log = $('todayEx');
+  if (!log) return;
+
+  function rowName(row) {
+    var n = row && row.querySelector('input[name="name"]');
+    return n ? n.value : '';
+  }
+  function viewedDate() {
+    var d = $('realDate');
+    return (d && d.value) || localDateStr(new Date());
+  }
+  function fmtNum(v) {
+    var n = Number(v);
+    return isFinite(n) ? String(Math.round(n * 100) / 100) : '';
+  }
+
+  // ─── Clock ────────────────────────────────────────────────────────────
+  var clock = $('gymClock');
+  function tickClock() {
+    if (clock) clock.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  tickClock();
+  setInterval(tickClock, 15000);
+
+  // ─── Kiosk hardening ──────────────────────────────────────────────────
+  // A long press on a touchscreen opens the browser's context menu.
+  document.addEventListener('contextmenu', function (e) {
+    if (!(e.target && e.target.closest && e.target.closest('input, textarea'))) e.preventDefault();
+  });
+  // Keep the screen awake while the page is showing. Panel power is switched
+  // outside the page (docs/gym-kiosk.md); this only stops the OS blanking it.
+  var wakeLock = null;
+  function holdWakeLock() {
+    if (!('wakeLock' in navigator) || document.hidden || wakeLock) return;
+    navigator.wakeLock.request('screen').then(function (l) {
+      wakeLock = l;
+      l.addEventListener('release', function () { wakeLock = null; });
+    }).catch(function () {});
+  }
+  document.addEventListener('visibilitychange', holdWakeLock);
+  holdWakeLock();
+
+  // ─── Sound (rest timer) ───────────────────────────────────────────────
+  // Audio can only start after a user gesture, so the context is created on
+  // the first tap (the ✓ that starts a rest is one).
+  var audio = null;
+  document.addEventListener('pointerdown', function () {
+    if (audio) { if (audio.state === 'suspended') audio.resume().catch(function () {}); return; }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) { try { audio = new AC(); } catch (_) { audio = null; } }
+  }, { capture: true, passive: true });
+  function beep(times) {
+    if (!audio) return;
+    for (var i = 0; i < times; i++) {
+      var t = audio.currentTime + i * 0.32;
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = 'sine';
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.4, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      o.connect(g).connect(audio.destination);
+      o.start(t);
+      o.stop(t + 0.22);
+    }
+  }
+
+  // ─── On-screen number entry ───────────────────────────────────────────
+  var kp = {
+    root: $('gymKeypad'), what: $('gymKeypadWhat'), value: $('gymKeypadValue'),
+    minus: $('gymKeyMinus'), plus: $('gymKeyPlus'), dot: $('gymKeyDot'),
+    next: $('gymKeyNext'), logBtn: $('gymKeyLog'),
+    input: null, start: '', fresh: true, step: 1, decimals: true,
+  };
+  var NUM_FIELDS = '#todayEx input.entry-num, .modal input[type="number"]';
+
+  // Never ask for a soft keyboard on this page: the keypad is the editor.
+  // (A USB keyboard still types into the fields as usual.)
+  function noSoftKeyboard(root) {
+    (root || document).querySelectorAll(NUM_FIELDS).forEach(function (i) { i.setAttribute('inputmode', 'none'); });
+  }
+  noSoftKeyboard();
+
+  function fieldStep(inp) {
+    var row = inp.closest('.workout-entry');
+    if (inp.name === 'reps') return { step: 1, decimals: false };
+    if (row) {
+      // The Voltra takes whole pounds only.
+      if (row.classList.contains('voltra-set') && inp.name === 'weight') return { step: 1, decimals: false };
+      return { step: 5, decimals: true };
+    }
+    var s = parseFloat(inp.getAttribute('step'));
+    return { step: isFinite(s) && s > 0 ? s : 1, decimals: !(isFinite(s) && Number.isInteger(s)) };
+  }
+  function fieldLabel(inp) {
+    var row = inp.closest('.workout-entry');
+    if (row) {
+      var badge = row.querySelector('.set-badge');
+      var what = inp.name === 'reps' ? 'reps' : inp.name === 'added_weight' ? '+ lb' : 'lb';
+      return rowName(row) + (badge ? ' · ' + badge.textContent.trim() : '') + ' · ' + what;
+    }
+    var lab = inp.id && document.querySelector('label[for="' + inp.id + '"]');
+    return (lab && lab.textContent.trim()) || inp.getAttribute('aria-label') || 'Value';
+  }
+  function rowFields(inp) {
+    var row = inp.closest('.workout-entry');
+    return row ? Array.prototype.slice.call(row.querySelectorAll('input.entry-num')) : [inp];
+  }
+  function rowConfirm(inp) {
+    var row = inp.closest('.workout-entry');
+    return row && row.classList.contains('entry-uncommitted') && !row.classList.contains('voltra-set')
+      ? row.querySelector('.entry-confirm-btn') : null;
+  }
+
+  // A log field's keypad sits over the picker column, level with the row, so
+  // the row being typed into (its other number and its ✓) stays in view; a
+  // modal field's sits beside the field.
+  var pickerCol = document.querySelector('.gym-col-picker');
+  function placeKeypad(inp) {
+    var r = inp.getBoundingClientRect(), W = kp.root.offsetWidth, H = kp.root.offsetHeight;
+    var left;
+    if (pickerCol && inp.closest('#todayEx')) {
+      var c = pickerCol.getBoundingClientRect();
+      left = c.left + (c.width - W) / 2;
+    } else {
+      left = r.right + 16;
+      if (left + W > window.innerWidth - 8) left = r.left - W - 16;
+    }
+    left = Math.max(8, Math.min(left, window.innerWidth - W - 8));
+    var top = Math.max(8, Math.min(r.top + r.height / 2 - H / 2, window.innerHeight - H - 8));
+    kp.root.style.left = left + 'px';
+    kp.root.style.top = top + 'px';
+  }
+  function renderKeypad() {
+    kp.value.textContent = kp.input.value === '' ? '–' : kp.input.value;
+    var stepText = fmtNum(kp.step);
+    kp.minus.textContent = '−' + stepText;
+    kp.plus.textContent = '+' + stepText;
+    kp.dot.disabled = !kp.decimals;
+    var fields = rowFields(kp.input), idx = fields.indexOf(kp.input);
+    kp.next.textContent = idx >= 0 && idx < fields.length - 1 ? 'Next' : 'Done';
+    kp.logBtn.hidden = !rowConfirm(kp.input);
+    kp.root.querySelector('.gym-keypad-foot').style.gridTemplateColumns = kp.logBtn.hidden ? '1fr' : '1fr 1fr';
+  }
+  function openKeypad(inp) {
+    if (kp.input === inp) return;
+    if (kp.input) commit();
+    kp.input = inp;
+    kp.start = inp.value;
+    kp.fresh = true;
+    var st = fieldStep(inp);
+    kp.step = st.step;
+    kp.decimals = st.decimals;
+    kp.what.textContent = fieldLabel(inp);
+    document.querySelectorAll('.gym-editing').forEach(function (e) { e.classList.remove('gym-editing'); });
+    inp.classList.add('gym-editing');
+    kp.root.hidden = false;
+    renderKeypad();
+    placeKeypad(inp);
+  }
+  // A changed value is handed to index.js as a committed edit ("change"),
+  // exactly as leaving a typed-in field would.
+  function commit() {
+    var inp = kp.input;
+    if (inp && inp.isConnected && inp.value !== kp.start) {
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+      kp.start = inp.value;
+    }
+  }
+  function closeKeypad(blur) {
+    commit();
+    if (kp.input) {
+      kp.input.classList.remove('gym-editing');
+      if (blur && document.activeElement === kp.input) kp.input.blur();
+    }
+    kp.input = null;
+    kp.root.hidden = true;
+  }
+  function setValue(v) {
+    kp.input.value = v;
+    kp.input.dispatchEvent(new Event('input', { bubbles: true }));
+    renderKeypad();
+  }
+  function press(key) {
+    var inp = kp.input;
+    if (!inp || !inp.isConnected) { closeKeypad(false); return; }
+    var v = kp.fresh ? '' : inp.value;
+    if (/^[0-9]$/.test(key)) {
+      if (v.replace('.', '').length >= 6) return;
+      v = (v === '0' ? '' : v) + key;
+      kp.fresh = false;
+      setValue(v);
+    } else if (key === '.') {
+      if (!kp.decimals || v.indexOf('.') >= 0) return;
+      kp.fresh = false;
+      setValue((v || '0') + '.');
+    } else if (key === 'back') {
+      kp.fresh = false;
+      setValue(v.slice(0, -1));
+    } else if (key === 'minus' || key === 'plus') {
+      var n = parseFloat(inp.value);
+      if (!isFinite(n)) n = 0;
+      n = key === 'plus' ? n + kp.step : Math.max(0, n - kp.step);
+      kp.fresh = false;
+      setValue(fmtNum(n));
+    } else if (key === 'next') {
+      var fields = rowFields(inp), idx = fields.indexOf(inp);
+      if (idx >= 0 && idx < fields.length - 1) { commit(); fields[idx + 1].focus(); }
+      else closeKeypad(true);
+    } else if (key === 'log') {
+      var btn = rowConfirm(inp);
+      closeKeypad(true);
+      if (btn) btn.click();
+    } else if (key === 'done') {
+      closeKeypad(true);
+    }
+  }
+
+  // Keys must not take focus from the field (that would blur and commit it
+  // mid-number): cancelling pointerdown suppresses the compatibility
+  // mousedown whose default action moves focus. The key itself acts on
+  // click, the last event of a tap. Acting on pointerdown instead hid the
+  // keypad mid-tap, and the tap's click then landed on whatever was under
+  // it (a picker button, or a set's ✓/✗).
+  kp.root.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+  kp.root.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  kp.root.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-key]');
+    if (b && !b.disabled) press(b.dataset.key);
+  });
+  document.addEventListener('focusin', function (e) {
+    var t = e.target;
+    if (t && t.matches && t.matches(NUM_FIELDS)) { t.setAttribute('inputmode', 'none'); openKeypad(t); }
+  });
+  // A tap anywhere else finishes the edit.
+  document.addEventListener('pointerdown', function (e) {
+    if (!kp.input || kp.root.contains(e.target) || (e.target.matches && e.target.matches(NUM_FIELDS))) return;
+    closeKeypad(false);
+  }, true);
+  // Typing on a USB keyboard keeps the keypad's readout in step.
+  document.addEventListener('input', function (e) {
+    if (kp.input && e.target === kp.input) { kp.fresh = false; renderKeypad(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && kp.input) closeKeypad(true);
+  });
+  window.addEventListener('resize', function () { if (kp.input) placeKeypad(kp.input); });
+  document.querySelectorAll('.gym-col').forEach(function (col) {
+    col.addEventListener('scroll', function () {
+      if (!kp.input) return;
+      if (!col.contains(kp.input)) return;
+      placeKeypad(kp.input);
+    }, { passive: true });
+  });
+
+  // ─── Rest timer ───────────────────────────────────────────────────────
+  var REST_DEFAULT = 120, REST_MIN = 15, REST_MAX = 600;
+  var rest = {
+    root: $('gymRest'), label: $('gymRestLabel'), time: $('gymRestTime'), toggle: $('gymRestToggle'),
+    state: 'idle', duration: REST_DEFAULT, endAt: 0, name: '', timer: null, doneTimer: null,
+  };
+  // The last rest length chosen for an exercise is remembered on this device.
+  function restPref(name) {
+    try {
+      var v = parseInt(localStorage.getItem('pumpGymRest:' + name), 10);
+      if (v >= REST_MIN && v <= REST_MAX) return v;
+    } catch (_) {}
+    return REST_DEFAULT;
+  }
+  function saveRestPref(name, secs) {
+    if (!name) return;
+    try { localStorage.setItem('pumpGymRest:' + name, String(secs)); } catch (_) {}
+  }
+  function fmtClock(secs) {
+    secs = Math.max(0, Math.ceil(secs));
+    return Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
+  }
+  function renderRest() {
+    rest.root.dataset.state = rest.state;
+    var left = rest.state === 'running' ? (rest.endAt - Date.now()) / 1000 : rest.state === 'done' ? 0 : rest.duration;
+    rest.time.textContent = fmtClock(left);
+    rest.label.textContent = rest.state === 'done' ? 'Rest over' : rest.name ? 'Rest · ' + rest.name : 'Rest';
+    rest.toggle.textContent = rest.state === 'running' ? 'Skip' : rest.state === 'done' ? 'OK' : 'Start';
+  }
+  function restTick() {
+    if (rest.state !== 'running') return;
+    if (Date.now() >= rest.endAt) {
+      clearInterval(rest.timer);
+      rest.state = 'done';
+      beep(3);
+      clearTimeout(rest.doneTimer);
+      rest.doneTimer = setTimeout(function () { if (rest.state === 'done') { rest.state = 'idle'; renderRest(); } }, 20000);
+    }
+    renderRest();
+  }
+  function startRest(name) {
+    clearTimeout(rest.doneTimer);
+    clearInterval(rest.timer);
+    rest.name = name || rest.name;
+    rest.duration = restPref(rest.name);
+    rest.endAt = Date.now() + rest.duration * 1000;
+    rest.state = 'running';
+    rest.timer = setInterval(restTick, 250);
+    renderRest();
+  }
+  function stopRest() {
+    clearInterval(rest.timer);
+    clearTimeout(rest.doneTimer);
+    rest.state = 'idle';
+    renderRest();
+  }
+  rest.toggle.addEventListener('click', function () {
+    if (rest.state === 'idle') startRest(current.name);
+    else stopRest();
+  });
+  rest.root.querySelectorAll('[data-rest]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var d = parseInt(b.dataset.rest, 10);
+      if (rest.state === 'running') {
+        rest.endAt = Math.max(Date.now(), rest.endAt + d * 1000);
+        rest.duration = Math.min(REST_MAX, Math.max(REST_MIN, rest.duration + d));
+      } else {
+        rest.duration = Math.min(REST_MAX, Math.max(REST_MIN, rest.duration + d));
+        if (rest.state === 'done') rest.state = 'idle';
+      }
+      saveRestPref(rest.name || current.name, rest.duration);
+      renderRest();
+    });
+  });
+  // A set logged with ✓ starts the rest. (Captured before index.js redraws
+  // the row, so its exercise name is still readable.)
+  log.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('.entry-confirm-btn');
+    if (!b) return;
+    var row = b.closest('.workout-entry');
+    var name = rowName(row);
+    setTimeout(function () { startRest(name); }, 0);
+  }, true);
+  // So does a Voltra set completing (the trainer reports its reps).
+  var lastVoltraSeq = null;
+  setInterval(function () {
+    var vs = (typeof _voltraState === 'object' && _voltraState) || null;
+    if (!vs) return;
+    if (lastVoltraSeq !== null && vs.CompletedSeq > lastVoltraSeq) {
+      var row = vs.CompletedSetID && log.querySelector('.workout-entry[data-set-id="' + vs.CompletedSetID + '"]');
+      startRest(rowName(row) || current.name);
+    }
+    lastVoltraSeq = vs.CompletedSeq || 0;
+  }, 1000);
+  rest.duration = REST_DEFAULT;
+  renderRest();
+
+  // ─── Current exercise ─────────────────────────────────────────────────
+  // What the panel is about, in priority order: the set on the Voltra, a row
+  // just touched, the row index.js marks as next (.is-next), the last set
+  // logged, then the first unfinished planned exercise.
+  var TOUCH_TTL = 120000;
+  // Touches and picks are remembered by exercise name, not element: index.js
+  // redraws rows on every save and day sync, which would orphan an element.
+  var current = { name: '', touchedName: '', touchedAt: 0, pickedName: '', pickedAt: 0 };
+  var now = {
+    root: $('gymNow'), name: $('gymNowName'), target: $('gymNowTarget'),
+    today: $('gymNowToday'), dayLabel: $('gymNowDayLabel'), last: $('gymNowLast'), lastLabel: $('gymNowLastLabel'),
+  };
+
+  log.addEventListener('pointerdown', function (e) {
+    var row = e.target.closest && e.target.closest('.workout-entry');
+    if (row) { current.touchedName = rowName(row); current.touchedAt = Date.now(); scheduleRefresh(); }
+  }, true);
+  var picker = $('exercisePicker');
+  if (picker) picker.addEventListener('click', function (e) {
+    var item = e.target.closest && e.target.closest('.exercise-item');
+    if (item && !e.target.closest('.ex-icon-btn:not(.ex-plus-btn)')) {
+      current.pickedName = item.dataset.name;
+      current.pickedAt = Date.now();
+      scheduleRefresh();
+    }
+  });
+
+  function plannedSession() {
+    var q = window._queue;
+    if (!q) return null;
+    if (typeof queueSessionById === 'function') return queueSessionById(window._activeSessionID) || q.Current || null;
+    return q.Current || null;
+  }
+  function planItemFor(name) {
+    var s = plannedSession();
+    var items = (s && s.Items) || [];
+    for (var i = 0; i < items.length; i++) if (items[i].ExerciseName === name) return items[i];
+    return null;
+  }
+  function rowsFor(name) {
+    return Array.prototype.slice.call(log.querySelectorAll('.workout-entry')).filter(function (r) { return rowName(r) === name; });
+  }
+  function firstUnfinishedPlanned() {
+    var s = plannedSession();
+    var items = ((s && s.Items) || []).slice().sort(function (a, b) { return a.Position - b.Position; });
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var done = rowsFor(it.ExerciseName).filter(function (r) { return !r.classList.contains('entry-uncommitted'); }).length;
+      if (it.TargetSets > 0 ? done < it.TargetSets : done === 0) return it.ExerciseName;
+    }
+    return '';
+  }
+  function activeName() {
+    var vs = (typeof _voltraState === 'object' && _voltraState) || null;
+    if (vs && vs.ArmedSetID) {
+      var armed = log.querySelector('.workout-entry[data-set-id="' + vs.ArmedSetID + '"]');
+      if (armed) return rowName(armed);
+    }
+    var t = Date.now();
+    // The more recent of a pick and a touch, while it's fresh and on screen.
+    var recent = current.pickedAt > current.touchedAt
+      ? { name: current.pickedName, at: current.pickedAt }
+      : { name: current.touchedName, at: current.touchedAt };
+    if (recent.name && t - recent.at < TOUCH_TTL && rowsFor(recent.name).length) return recent.name;
+    var next = log.querySelector('.is-next');
+    if (next) return rowName(next.closest('.workout-entry'));
+    var logged = log.querySelectorAll('.workout-entry:not(.entry-uncommitted)');
+    if (logged.length) return rowName(logged[logged.length - 1]);
+    if (viewedDate() === localDateStr(new Date())) return firstUnfinishedPlanned();
+    return '';
+  }
+
+  function chip(weight, reps, todo, bodyweight) {
+    var w = fmtNum(weight), r = fmtNum(reps);
+    var body = bodyweight && !Number(weight)
+      ? '<span>' + escapeHtml(r || '–') + '</span><small>&nbsp;reps</small>'
+      : '<span>' + escapeHtml(w || '–') + '</span><small>×</small><span>' + escapeHtml(r || '–') + '</span>';
+    return '<span class="gym-set-chip' + (todo ? ' is-todo' : '') + '">' + body + '</span>';
+  }
+  function exColor(name) {
+    var exs = window._allExs || [];
+    for (var i = 0; i < exs.length; i++) if (exs[i].Name === name) return exs[i].Color || '';
+    return '';
+  }
+  function fmtDay(iso) {
+    var p = iso.split('-');
+    var d = new Date(+p[0], +p[1] - 1, +p[2]);
+    return d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  }
+
+  function renderNow() {
+    var name = activeName();
+    current.name = name;
+    log.querySelectorAll('.workout-entry-group.gym-active').forEach(function (g) { g.classList.remove('gym-active'); });
+    if (!name) { now.root.hidden = true; return; }
+    now.root.hidden = false;
+    now.name.textContent = name;
+    var color = exColor(name);
+    if (color) now.root.style.setProperty('--now-color', color); else now.root.style.removeProperty('--now-color');
+
+    var rows = rowsFor(name);
+    var grp = rows.length && rows[0].closest('.workout-entry-group');
+    if (grp) grp.classList.add('gym-active');
+
+    // Target and progress through the planned sets.
+    var it = planItemFor(name);
+    var done = rows.filter(function (r) { return !r.classList.contains('entry-uncommitted'); }).length;
+    var parts = [];
+    if (it && it.TargetSets > 0) parts.push('<strong>Set ' + Math.min(done + 1, it.TargetSets) + ' of ' + it.TargetSets + '</strong>' + (done >= it.TargetSets ? ' · done' : ''));
+    var tl = it && typeof planTargetLabel === 'function' ? planTargetLabel(it) : '';
+    if (tl) parts.push(escapeHtml(tl));
+    now.target.innerHTML = parts.join(' · ');
+    now.target.hidden = !parts.length;
+
+    // The viewed day's sets of it, logged and still to do.
+    var viewing = viewedDate();
+    now.dayLabel.textContent = viewing === localDateStr(new Date()) ? 'Today' : fmtDay(viewing);
+    var todayHtml = rows.map(function (r) {
+      var w = (r.querySelector('input[name="weight"]') || {}).value;
+      var reps = (r.querySelector('input[name="reps"]') || {}).value;
+      return chip(w, reps, r.classList.contains('entry-uncommitted'), r.dataset.bodyweight === 'true');
+    }).join('');
+    now.today.innerHTML = todayHtml || '<span class="gym-now-empty">Nothing yet.</span>';
+
+    // The most recent earlier day it was done (within the loaded window).
+    var day = viewing, lastDate = '', lastSets = [];
+    (window._allSets || []).forEach(function (s) {
+      if (s.Name !== name || s.Pending || !(s.Reps > 0) || s.Date >= day) return;
+      if (s.Date > lastDate) { lastDate = s.Date; lastSets = [s]; }
+      else if (s.Date === lastDate) lastSets.push(s);
+    });
+    now.lastLabel.textContent = lastDate ? 'Last time · ' + fmtDay(lastDate) : 'Last time';
+    now.last.innerHTML = lastSets.length
+      ? lastSets.map(function (s) { return chip(s.Weight, s.Reps, false, false); }).join('')
+      : '<span class="gym-now-empty">No earlier sets' + (window._displayCutoff ? ' since ' + escapeHtml(fmtDay(window._displayCutoff)) : '') + '.</span>';
+  }
+
+  var refreshTimer = null;
+  function scheduleRefresh() {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(renderNow, 120);
+  }
+  new MutationObserver(function (muts) {
+    for (var i = 0; i < muts.length; i++) {
+      muts[i].addedNodes.forEach(function (n) { if (n.nodeType === 1) noSoftKeyboard(n); });
+    }
+    scheduleRefresh();
+  }).observe(log, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-set-id'] });
+  // Typed values show in the panel's chips as they change.
+  log.addEventListener('input', scheduleRefresh);
+  // The Voltra arming a set changes no row markup by itself straight away.
+  setInterval(function () {
+    var vs = (typeof _voltraState === 'object' && _voltraState) || null;
+    var id = vs ? vs.ArmedSetID : 0;
+    if (id !== current._armed) { current._armed = id; scheduleRefresh(); }
+  }, 1000);
+  renderNow();
+
+  // ─── Wake / sleep / self-reload ───────────────────────────────────────
+  function sleep() {
+    if (kp.input) closeKeypad(true);
+    document.body.classList.add('sleeping');
+  }
+  function wake() {
+    if (!document.body.classList.contains('sleeping')) return;
+    document.body.classList.remove('sleeping');
+    holdWakeLock();
+    // Back from standby on a new day (overnight): show today.
+    if (viewedDate() !== localDateStr(new Date()) && typeof goToToday === 'function') goToToday();
+  }
+  keepOpen('/api/wall/stream', function (es) {
+    attachWallEvents(es, { buildSHA: window._gymBuildSHA, onWake: wake, onSleep: sleep, tag: 'gym' });
+  });
+  $('gymSleep').addEventListener('click', function () {
+    wake();
+    fetch('/api/wall/wake', { method: 'POST' }).catch(function () {});
+  });
+})();

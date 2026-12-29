@@ -1,0 +1,279 @@
+/* ─── Gym touchscreen page (/gym/) ─────────────────────────────────────────
+ * The workout page's own pieces (templates/workout.html) laid out for a
+ * wall-mounted 1920×1080 landscape touch display, read from about a metre
+ * away with a sweaty finger: three columns that each scroll on their own,
+ * no page scroll, everything sized up. Loaded after index.css, so rules here
+ * override the phone/desktop layout only on this page. */
+
+/* Bigger type everywhere: Bootstrap and the app size in rem. */
+html { font-size: 18px; }
+html, body { height: 100%; overflow: hidden; }
+
+/* Kiosk: no app navbar (the top bar carries the few links worth having),
+   no text selection or tap flash on controls, no double-tap zoom delay. */
+body > .skip-link,
+body > nav.navbar { display: none; }
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overscroll-behavior: none;
+}
+input, textarea { -webkit-user-select: text; user-select: text; }
+main#main { height: 100%; }
+
+.gym-shell {
+  display: grid;
+  height: 100%;
+  grid-template-columns: minmax(300px, 22fr) minmax(0, 40fr) minmax(0, 38fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas:
+    "top    top top"
+    "picker log context";
+  gap: 14px;
+  padding: 0 14px 14px;
+}
+.gym-col { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+/* No sideways scroll (a row's slide-in briefly overhangs); a little padding
+   so the active exercise's outline isn't clipped by the scroll box. */
+.gym-col-log { grid-area: log; overflow-x: hidden; padding: 0 4px; }
+.gym-col-picker { grid-area: picker; overflow: hidden; }
+.gym-col-context { grid-area: context; display: flex; flex-direction: column; gap: 14px; }
+
+/* ─── Top bar: the shared date bar, plus a clock and page links ─────────── */
+.gym-top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+.gym-top .date-nav-bar {
+  position: static;
+  flex: 1;
+  min-width: 0;
+  border-bottom: 0;
+  padding: 10px 0;
+}
+.gym-top .date-nav-bar .container-xl { max-width: none; padding: 0; }
+.gym-top-tools { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.gym-clock {
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  min-width: 4.5ch;
+  text-align: right;
+}
+.gym-nav { display: flex; gap: 4px; }
+.gym-nav-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--r-control);
+  color: var(--bs-secondary-color);
+  font-size: 1.3rem;
+  text-decoration: none;
+}
+.gym-nav-link:active { background: var(--bs-secondary-bg); color: var(--bs-emphasis-color); }
+
+/* Date bar controls at kiosk size (the phone's 44px floor is too small). */
+.gym-top .nav-day-btn { width: 56px; height: 56px; }
+.gym-top .today-chip,
+.gym-top .date-nav-actions .btn { min-height: 52px; display: inline-flex; align-items: center; }
+.gym-top .dropdown-toggle-split { min-width: 52px; }
+.gym-top .bar-save-error { min-height: 52px; font-size: 0.9rem; }
+/* The phone-only "More" menu and the desktop shortcuts: always the latter. */
+.gym-top .date-nav-actions .d-sm-none { display: none !important; }
+.gym-top .date-nav-actions .d-none.d-sm-inline-flex { display: inline-flex !important; }
+
+/* ─── Picker column: chips on top, the list scrolls ─────────────────────── */
+.gym-col-picker #exercisePicker {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0 !important; /* the partial carries an inline 340px floor */
+}
+.gym-col-picker .exercise-list-area { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.gym-col-picker .group-chips { flex-wrap: wrap; gap: 8px; }
+.gym-col-picker .group-chip { min-height: 52px; padding: 0 16px; font-size: 1rem; display: inline-flex; align-items: center; }
+.gym-col-picker .exercise-item { padding: 4px 8px 4px 12px; min-height: 60px; }
+.gym-col-picker .ex-name-btn { min-height: 56px; font-size: 1.05rem; text-align: left; }
+.gym-col-picker .ex-icon-btn { width: 52px; height: 52px; font-size: 1.2rem; }
+.gym-col-picker .ex-search-inline { min-height: 52px; font-size: 1rem; }
+
+/* ─── Log column: the index.css wall-display sizes, unconditionally ─────── */
+/* (index.css only applies them under pointer:coarse, which a touchscreen
+   with a mouse also plugged in doesn't report.) */
+.gym-col-log .workout-log-header { position: sticky; top: 0; z-index: 2; background: var(--bs-body-bg); }
+.gym-col-log .workout-entry { padding: 14px 16px; }
+.gym-col-log .entry-name { font-size: 1.1rem; }
+.gym-col-log .entry-num {
+  width: max(104px, calc(2.3em + 10px));
+  height: 56px;
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+  caret-color: transparent; /* the keypad is the editor */
+}
+.gym-col-log .entry-mic-btn,
+.gym-col-log .entry-prior-note-btn,
+.gym-col-log .entry-confirm-btn,
+.gym-col-log .entry-reject-btn,
+.gym-col-log .entry-del-btn {
+  width: 60px;
+  height: 60px;
+  font-size: 1.5rem;
+}
+.gym-col-log .voltra-load-btn { min-height: 60px; padding: 0 18px; font-size: 1.05rem; }
+.gym-col-log .group-add-set { min-height: 56px; }
+.gym-col-log .entry-pending-banner { font-size: 0.9rem; padding: 8px 12px; }
+.gym-col-log .set-badge { font-size: 0.85rem; padding: 4px 10px; }
+/* No spinner arrows: the keypad's −/+ do that, at a size a finger can hit. */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+/* The number being typed on the keypad. */
+.gym-col-log .entry-num.gym-editing,
+.modal .gym-editing {
+  outline: 3px solid var(--pump-ink);
+  outline-offset: 1px;
+}
+/* The row the current-exercise panel is about. */
+.gym-col-log .workout-entry-group.gym-active { box-shadow: 0 0 0 2px var(--pump-ink), var(--panel-shadow); }
+
+/* ─── Context column ─────────────────────────────────────────────────────── */
+.gym-panel {
+  background: var(--bs-body-bg);
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: var(--panel-shadow);
+  padding: 16px 20px;
+}
+
+/* Rest timer: a slim bar when idle, the biggest thing on screen when running. */
+.gym-rest { display: flex; align-items: center; gap: 16px; }
+.gym-rest-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 14px; }
+.gym-rest-label { font-size: 0.85rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--bs-secondary-color); }
+.gym-rest-time {
+  font-size: 2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transition: font-size 0.2s var(--ease-tactile);
+}
+.gym-rest-actions { display: flex; gap: 8px; }
+.gym-rest[data-state="running"] { flex-direction: column; align-items: stretch; }
+.gym-rest[data-state="running"] .gym-rest-main { flex-direction: column; align-items: center; gap: 4px; }
+.gym-rest[data-state="running"] .gym-rest-time { font-size: 6.5rem; }
+.gym-rest[data-state="running"] .gym-rest-actions { justify-content: center; }
+.gym-rest[data-state="done"] { border-color: var(--pump-ok-ink); }
+.gym-rest[data-state="done"] .gym-rest-time { color: var(--pump-ok-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .gym-rest[data-state="done"] { animation: gym-rest-done 1s ease-in-out 3; }
+}
+@keyframes gym-rest-done {
+  50% { background: color-mix(in srgb, var(--pump-ok-fill) 22%, var(--bs-body-bg)); }
+}
+
+.gym-btn {
+  min-height: 56px;
+  min-width: 72px;
+  padding: 0 16px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--r-control);
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-emphasis-color);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.gym-btn:active { transform: translateY(1px); background: var(--bs-secondary-bg); }
+.gym-btn-primary { background: var(--pump-fill); border-color: var(--pump-fill); color: #fff; }
+.gym-btn-primary:active { background: var(--pump-fill-deep); }
+
+/* Current exercise. */
+.gym-now { border-left: 6px solid var(--now-color, var(--pump-ink)); }
+.gym-now-head { display: flex; align-items: center; gap: 12px; }
+.gym-now-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--now-color, var(--pump-ink)); flex-shrink: 0; }
+.gym-now-name { font-size: 1.9rem; font-weight: 800; margin: 0; line-height: 1.15; }
+.gym-now-target { margin-top: 6px; font-size: 1.15rem; color: var(--bs-secondary-color); }
+.gym-now-target strong { color: var(--bs-emphasis-color); }
+.gym-now-block { margin-top: 14px; }
+.gym-now-label { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--bs-secondary-color); margin-bottom: 6px; }
+.gym-now-sets { display: flex; flex-wrap: wrap; gap: 8px; min-height: 2.2rem; }
+.gym-set-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  background: var(--bs-tertiary-bg);
+  border: 1px solid var(--bs-border-color);
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.gym-set-chip small { font-weight: 600; color: var(--bs-secondary-color); }
+.gym-set-chip.is-todo { background: none; border-style: dashed; color: var(--bs-secondary-color); }
+.gym-now-empty { color: var(--bs-secondary-color); font-size: 1rem; }
+
+/* ─── Keypad ─────────────────────────────────────────────────────────────── */
+.gym-keypad {
+  position: fixed;
+  z-index: 1090; /* above Bootstrap modals (1055), so it serves their fields too */
+  width: 380px;
+  padding: 14px;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--r-card);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+}
+.gym-keypad[hidden] { display: none; }
+.gym-keypad-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.gym-keypad-what { flex: 1; min-width: 0; font-weight: 700; font-size: 0.95rem; color: var(--bs-secondary-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gym-keypad-close { width: 48px; height: 48px; border: 0; background: none; color: var(--bs-secondary-color); font-size: 1.2rem; border-radius: var(--r-control); }
+.gym-keypad-step { display: grid; grid-template-columns: 1fr 1.3fr 1fr; gap: 8px; margin-bottom: 8px; }
+.gym-keypad-value {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-control);
+  background: var(--bs-tertiary-bg);
+  font-size: 2rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.gym-keypad-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.gym-keypad-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.gym-key {
+  height: 68px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--r-control);
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-emphasis-color);
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+.gym-key:active { background: var(--bs-secondary-bg); transform: translateY(1px); }
+.gym-key[disabled] { opacity: 0.35; }
+.gym-key-step { font-size: 1.3rem; }
+.gym-key-wide { font-size: 1.15rem; }
+.gym-key-log { background: var(--pump-ok-fill); border-color: var(--pump-ok-fill); color: var(--pump-ok-on); }
+.gym-key-log:active { background: var(--pump-ok-fill-deep); }
+
+/* ─── Standby ────────────────────────────────────────────────────────────── */
+.gym-sleep {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: none;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 32px;
+  background: #000;
+  cursor: none;
+}
+body.sleeping .gym-sleep { display: flex; }
+.gym-sleep-msg { color: #222; font-size: 0.9rem; letter-spacing: 0.08em; text-transform: uppercase; }

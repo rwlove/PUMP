@@ -21,10 +21,12 @@
 // so the cache-first /fs/ handler stops serving the old shell assets.
 // v6: the worker moved to /wall/sw.js, wall.js/wall.css gained the "Next up"
 // panel, and dialog.js joined the shell.
-const CACHE_NAME = "pump-wall-v6";
+// v7: wake/sleep/build_changed moved into wall-events.js (shared with /gym/).
+const CACHE_NAME = "pump-wall-v7";
 const SHELL = [
   "/wall/",
   "/fs/public/css/wall.css",
+  "/fs/public/js/wall-events.js",
   "/fs/public/js/wall.js",
   "/fs/public/js/dialog.js",
   "/fs/public/favicon.svg",

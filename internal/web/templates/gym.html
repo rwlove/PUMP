@@ -1,0 +1,133 @@
+{{ define "gym.html" }}
+{{ template "page-head" . }}
+    <link rel="stylesheet" type="text/css" href="{{ asset "css/index.css" }}">
+    <link rel="stylesheet" type="text/css" href="{{ asset "css/gym.css" }}">
+{{ template "page-body" . }}
+{{/*
+    Gym touchscreen page: the workout page laid out for a wall-mounted
+    1920×1080 landscape touch display (docs/gym-kiosk.md). It renders the
+    workout page's own partials (templates/workout.html), so index.js and
+    voltra.js drive it unchanged and every logging operation behaves exactly
+    as on the phone. gym.css lays the same pieces out as three columns that
+    each scroll on their own; gym.js adds the kiosk extras: on-screen number
+    entry (no soft keyboard on a kiosk), a rest timer, the current-exercise
+    panel, and wake/sleep from /api/wall/stream.
+*/}}
+<script src="{{ asset "js/dialog.js" }}"></script>
+<script src="{{ asset "js/index.js" }}"></script>
+<script src="{{ asset "js/voltra.js" }}"></script>
+<script src="{{ asset "js/wall-events.js" }}"></script>
+
+{{ template "workout-modals" . }}
+
+<div class="gym-shell">
+  <header class="gym-top">
+    {{ template "workout-datebar" . }}
+    <div class="gym-top-tools">
+      <span class="gym-clock" id="gymClock" aria-hidden="true"></span>
+      <nav class="gym-nav" aria-label="Pages">
+        <a class="gym-nav-link" href="/stats/" title="Stats" aria-label="Stats"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></a>
+        <a class="gym-nav-link" href="/library/" title="Library" aria-label="Library"><i class="bi bi-collection" aria-hidden="true"></i></a>
+        <a class="gym-nav-link" href="/config/" title="Settings" aria-label="Settings"><i class="bi bi-gear" aria-hidden="true"></i></a>
+      </nav>
+    </div>
+  </header>
+
+  {{/* Same reading order as the phone page: the log, then the picker, then
+       the context. CSS places them as picker | log | context. */}}
+  <div class="gym-col gym-col-log">
+    {{ template "workout-log" . }}
+  </div>
+
+  <div class="gym-col gym-col-picker">
+    {{ template "workout-picker" . }}
+  </div>
+
+  <aside class="gym-col gym-col-context" aria-label="Current exercise">
+    <section class="gym-panel gym-rest" id="gymRest" aria-label="Rest timer" data-state="idle">
+      <div class="gym-rest-main">
+        <div class="gym-rest-label" id="gymRestLabel">Rest</div>
+        <div class="gym-rest-time" id="gymRestTime" role="timer" aria-live="off">2:00</div>
+      </div>
+      <div class="gym-rest-actions">
+        <button type="button" class="gym-btn" data-rest="-30" aria-label="30 seconds less">−30</button>
+        <button type="button" class="gym-btn" data-rest="+30" aria-label="30 seconds more">+30</button>
+        <button type="button" class="gym-btn gym-btn-primary" id="gymRestToggle">Start</button>
+      </div>
+    </section>
+
+    <section class="gym-panel gym-now" id="gymNow" aria-live="polite" hidden>
+      <div class="gym-now-head">
+        <span class="gym-now-dot" aria-hidden="true"></span>
+        <h2 class="gym-now-name" id="gymNowName"></h2>
+      </div>
+      <div class="gym-now-target" id="gymNowTarget"></div>
+      <div class="gym-now-block">
+        <div class="gym-now-label" id="gymNowDayLabel">Today</div>
+        <div class="gym-now-sets" id="gymNowToday"></div>
+      </div>
+      <div class="gym-now-block">
+        <div class="gym-now-label" id="gymNowLastLabel">Last time</div>
+        <div class="gym-now-sets" id="gymNowLast"></div>
+      </div>
+    </section>
+
+    {{ if .Queue }}
+    <section class="panel" id="planHeader" aria-label="Training plan"></section>
+    {{ end }}
+
+    <div id="weekStreak"></div>
+  </aside>
+</div>
+
+{{/* On-screen number entry: a kiosk has no soft keyboard. gym.js opens it
+     beside whichever number field is tapped and types into that field with
+     real input/change events, so index.js's own handlers save the value. */}}
+<div class="gym-keypad" id="gymKeypad" role="dialog" aria-label="Number entry" hidden>
+  <div class="gym-keypad-head">
+    <span class="gym-keypad-what" id="gymKeypadWhat"></span>
+    <button type="button" class="gym-keypad-close" data-key="done" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+  </div>
+  <div class="gym-keypad-step">
+    <button type="button" class="gym-key gym-key-step" data-key="minus" id="gymKeyMinus">−5</button>
+    <output class="gym-keypad-value" id="gymKeypadValue"></output>
+    <button type="button" class="gym-key gym-key-step" data-key="plus" id="gymKeyPlus">+5</button>
+  </div>
+  <div class="gym-keypad-grid">
+    <button type="button" class="gym-key" data-key="1">1</button>
+    <button type="button" class="gym-key" data-key="2">2</button>
+    <button type="button" class="gym-key" data-key="3">3</button>
+    <button type="button" class="gym-key" data-key="4">4</button>
+    <button type="button" class="gym-key" data-key="5">5</button>
+    <button type="button" class="gym-key" data-key="6">6</button>
+    <button type="button" class="gym-key" data-key="7">7</button>
+    <button type="button" class="gym-key" data-key="8">8</button>
+    <button type="button" class="gym-key" data-key="9">9</button>
+    <button type="button" class="gym-key" data-key="." id="gymKeyDot">.</button>
+    <button type="button" class="gym-key" data-key="0">0</button>
+    <button type="button" class="gym-key" data-key="back" aria-label="Delete"><i class="bi bi-backspace" aria-hidden="true"></i></button>
+  </div>
+  <div class="gym-keypad-foot">
+    <button type="button" class="gym-key gym-key-wide" data-key="next" id="gymKeyNext">Next</button>
+    <button type="button" class="gym-key gym-key-wide gym-key-log" data-key="log" id="gymKeyLog">
+      <i class="bi bi-check-lg" aria-hidden="true"></i> Log set
+    </button>
+  </div>
+</div>
+
+{{/* Standby: shown on a "sleep" from /api/wall/stream (e.g. pump-cv sees an
+     empty room). Black, so a panel that is still powered shows nothing. A
+     tap wakes it. Panel power itself is switched outside the page. */}}
+<div class="gym-sleep" id="gymSleep" aria-hidden="true">
+  <div class="gym-sleep-msg">Tap to wake</div>
+</div>
+
+{{ template "workout-undo" . }}
+
+{{ template "workout-script" . }}
+<script>
+  window._gymBuildSHA = {{ .Version | json }};
+</script>
+<script src="{{ asset "js/gym.js" }}"></script>
+{{ template "footer.html" }}
+{{ end }}
