@@ -67,7 +67,7 @@ func TestGymContext_EmptyIsArrays(t *testing.T) {
 	raw, _ := json.Marshal(got)
 	var m map[string]any
 	_ = json.Unmarshal(raw, &m)
-	for _, k := range []string{"History", "Trend", "Body"} {
+	for _, k := range []string{"History", "Sessions", "Trend", "Body"} {
 		if _, ok := m[k].([]any); !ok {
 			t.Fatalf("%s = %v, want a JSON array", k, m[k])
 		}
@@ -97,6 +97,13 @@ func TestGymContext_History(t *testing.T) {
 	}
 	if s := got.History[0].Sets; len(s) != 2 || s[0].Weight != 90 {
 		t.Fatalf("12-21 sets = %+v, want 90×10 first", s)
+	}
+	// Sessions: every earlier one, oldest first, uncapped.
+	if n := len(got.Sessions); n != 6 || got.Sessions[0].Date != "2026-12-01" || got.Sessions[5].Date != "2026-12-21" {
+		t.Fatalf("sessions = %d (%+v), want 6 from 12-01 to 12-21", n, got.Sessions)
+	}
+	if s := got.Sessions[5].Sets; len(s) != 2 || s[0].Weight != 90 {
+		t.Fatalf("12-21 session sets = %+v, want 90×10 first", s)
 	}
 }
 

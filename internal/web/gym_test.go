@@ -76,8 +76,8 @@ func TestGymPageCarriesWorkoutDOMContract(t *testing.T) {
 func TestGymPageKioskExtras(t *testing.T) {
 	out := renderPage(t, "gym.html", gymTestData(true))
 	for _, want := range []string{
-		`id="gymKeypad"`, `id="gymPick"`, `id="gymKeys"`, `id="gymRest"`, `id="gymNow"`, `id="gymSleep"`,
-		"js/gym.js", "js/wall-events.js", "js/index.js", "js/voltra.js", "css/gym.css",
+		`id="gymKeypad"`, `id="gymPick"`, `id="gymKeys"`, `id="gymRest"`, `id="gymDeck"`, `id="gymSleep"`,
+		`id="gymRail"`, `id="gymDrawer"`, "js/gym-charts.js", "js/gym.js", "js/wall-events.js", "js/index.js", "js/voltra.js", "css/gym.css",
 		"window._gymBuildSHA", "v9.9.9", "Lat Pulldown",
 	} {
 		if !strings.Contains(out, want) {
@@ -85,7 +85,7 @@ func TestGymPageKioskExtras(t *testing.T) {
 		}
 	}
 	// Each id exactly once: the partials must not be rendered twice.
-	for _, id := range []string{`id="todayEx"`, `id="exercisePicker"`, `id="exModal"`} {
+	for _, id := range []string{`id="todayEx"`, `id="exercisePicker"`, `id="exModal"`, `id="planHeader"`, `id="weekStreak"`} {
 		if n := strings.Count(out, id); n != 1 {
 			t.Errorf("gym.html has %d of %s, want 1", n, id)
 		}

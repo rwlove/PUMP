@@ -855,6 +855,7 @@ function markTouched(entry) {
 // flush-commits it — editing it must not silently persist a placeholder.
 function onEntryEdited(entry) {
     markTouched(entry);
+    updateLastTrend(entry);
     if (entry.dataset.setId || !window._autoLog) {
         markDirty(entry);
         scheduleAutosave();
@@ -939,9 +940,38 @@ function renderLastSet(entry, name, ordinal) {
     }
     var label = lastSetLabel(prior.set);
     var when = parseDateStr(prior.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    el._prior = prior.set;
     el.title = 'Set ' + ordinal + ' last time (' + when + '): ' + label;
-    el.innerHTML = '<span class="entry-last-k" aria-hidden="true">Last</span> <span class="entry-last-v">' + escapeHtml(label) + '</span>' +
-        '<span class="visually-hidden"> (set ' + ordinal + ' last time, ' + escapeHtml(when) + ')</span>';
+    el.innerHTML = '<span class="entry-last-k" aria-hidden="true">Last</span> <span class="entry-last-v">' +
+        '<span class="entry-last-arrow" aria-hidden="true"></span>' + escapeHtml(label) + '</span>' +
+        '<span class="visually-hidden"> (set ' + ordinal + ' last time, ' + escapeHtml(when) + '<span class="entry-last-said"></span>)</span>';
+    updateLastTrend(entry);
+}
+
+// updateLastTrend colours a row's "Last" hint for how the logged set compares
+// (lastSetTrend). Runs when the hint is drawn, when a row is logged, and when
+// a logged row is edited, none of which always redraws the badges.
+function updateLastTrend(entry) {
+    var el = entry.querySelector('.entry-last');
+    if (!el || !el._prior) return;
+    var dir = lastSetTrend(entry, el._prior);
+    el.classList.toggle('is-up', dir === 'up');
+    el.classList.toggle('is-down', dir === 'down');
+    el.querySelector('.entry-last-arrow').textContent = dir === 'up' ? '▲ ' : dir === 'down' ? '▼ ' : '';
+    el.querySelector('.entry-last-said').textContent = dir === 'up' ? ', beaten' : dir === 'down' ? ', not matched' : '';
+}
+
+// lastSetTrend compares a logged row with the same set last session by
+// estimated 1RM (Epley, as on Stats), so trading weight for reps is judged
+// fairly: 'up', 'down', or '' when equal, not yet logged, or bodyweight.
+function lastSetTrend(entry, prev) {
+    if (entry.classList.contains('entry-uncommitted') || entry.dataset.bodyweight === 'true') return '';
+    if (prev.AddedWeight != null) return '';
+    var w = entry.querySelector('input[name="weight"]'), r = entry.querySelector('input[name="reps"]');
+    var e1 = function (wt, rp) { wt = Number(wt); rp = Number(rp); return wt > 0 && rp > 0 ? wt * (1 + rp / 30) : 0; };
+    var now = e1(w && w.value, r && r.value), then = e1(prev.Weight, prev.Reps);
+    if (!now || !then) return '';
+    return now > then + 0.01 ? 'up' : now < then - 0.01 ? 'down' : '';
 }
 
 // exerciseByName returns the exercise metadata object (from window._allExs)
@@ -2485,6 +2515,7 @@ function commitUncommittedEntry(entry) {
                 re.dataset.prefill = 'false';
                 re.dataset.touched = 'false';
                 re.classList.remove('entry-uncommitted');
+                updateLastTrend(re);
                 ['.entry-prefill-banner', '.entry-confirm-btn'].forEach(function(q) { var x = re.querySelector(q); if (x) x.remove(); });
                 rm.deferApi = true;
             } else {
@@ -2828,6 +2859,7 @@ function markEntryCommitted(entry) {
     entry.dataset.prefill = 'false';
     entry.dataset.touched = 'false';
     entry.classList.remove('entry-uncommitted');
+    updateLastTrend(entry);
     // A "check it, then ✓ again" ask is answered once it's logged.
     var oldHint = entry.querySelector('.entry-hint');
     if (oldHint) oldHint.remove();

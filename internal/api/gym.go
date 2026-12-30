@@ -105,11 +105,14 @@ type GymRecovery struct {
 	Status    string  `json:"Status"` // Fresh | Due | Overdue | New
 }
 
-// GymContext is the GET /api/gym/context response.
+// GymContext is the GET /api/gym/context response. History is the last few
+// sessions before the day, newest first; Sessions is every session before the
+// day, oldest first, for the page's charts.
 type GymContext struct {
 	Date     string          `json:"Date"`
 	Exercise GymExercise     `json:"Exercise"`
 	History  []GymSession    `json:"History"`
+	Sessions []GymSession    `json:"Sessions"`
 	Records  GymRecords      `json:"Records"`
 	Trend    []GymTrendPoint `json:"Trend"`
 	BodyDays int             `json:"BodyDays"`
@@ -189,6 +192,7 @@ func buildGymContext(name, date string, exs []models.Exercise, sets []models.Set
 			Muscles: fms,
 		},
 		History:  []GymSession{},
+		Sessions: []GymSession{},
 		Trend:    []GymTrendPoint{},
 		BodyDays: gymBodyDays,
 		Body:     []GymMuscleSets{},
@@ -267,6 +271,9 @@ func buildGymContext(name, date string, exs []models.Exercise, sets []models.Set
 		}
 	}
 	for _, d := range dates {
+		if d < date {
+			out.Sessions = append(out.Sessions, GymSession{Date: d, Sets: byDate[d]})
+		}
 		if t, ok := trend[d]; ok {
 			out.Trend = append(out.Trend, GymTrendPoint{Date: d, E1RM: t.E1RM})
 		}
