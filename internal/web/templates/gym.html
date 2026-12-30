@@ -8,10 +8,11 @@
     1920×1080 landscape touch display (docs/gym-kiosk.md). It renders the
     workout page's own partials (templates/workout.html), so index.js and
     voltra.js drive it unchanged and every logging operation behaves exactly
-    as on the phone. gym.css lays the same pieces out as three columns that
-    each scroll on their own; gym.js adds the kiosk extras: on-screen number
-    entry (no soft keyboard on a kiosk), a rest timer, the current-exercise
-    panel, and wake/sleep from /api/wall/stream.
+    as on the phone. gym.css lays the same pieces out as the log and a
+    context column, with the exercise picker in a drawer off a left rail;
+    gym.js adds the kiosk extras: on-screen number entry (no soft keyboard on
+    a kiosk), a rest timer, the progress-chart deck (gym-charts.js draws it),
+    and wake/sleep from /api/wall/stream.
 */}}
 <script src="{{ asset "js/dialog.js" }}"></script>
 <script src="{{ asset "js/index.js" }}"></script>
@@ -34,16 +35,25 @@
   </header>
 
   {{/* Same reading order as the phone page: the log, then the picker, then
-       the context. CSS places them as picker | log | context. */}}
+       the context. CSS places them as rail | log | context, with the picker
+       as a drawer that slides out over the log. */}}
   <div class="gym-col gym-col-log">
     {{ template "workout-log" . }}
   </div>
 
-  <div class="gym-col gym-col-picker">
+  <button type="button" class="gym-rail" id="gymRail" aria-controls="gymDrawer" aria-expanded="false">
+    <i class="bi bi-list" aria-hidden="true"></i><span>Exercises</span>
+  </button>
+  <div class="gym-scrim" id="gymScrim" aria-hidden="true"></div>
+  <div class="gym-col gym-col-picker" id="gymDrawer" aria-label="Exercises">
+    {{ if .Queue }}
+    <section class="panel" id="planHeader" aria-label="Training plan"></section>
+    {{ end }}
+    <div id="weekStreak"></div>
     {{ template "workout-picker" . }}
   </div>
 
-  <aside class="gym-col gym-col-context" aria-label="Current exercise">
+  <aside class="gym-col gym-col-context" aria-label="Rest and progress">
     <section class="gym-panel gym-rest" id="gymRest" aria-label="Rest timer" data-state="idle">
       <div class="gym-rest-main">
         <div class="gym-rest-label" id="gymRestLabel">Rest</div>
@@ -56,27 +66,17 @@
       </div>
     </section>
 
-    <section class="gym-panel gym-now" id="gymNow" aria-live="polite" hidden>
-      <div class="gym-now-head">
-        <span class="gym-now-dot" aria-hidden="true"></span>
-        <h2 class="gym-now-name" id="gymNowName"></h2>
+    <section class="gym-panel gym-deck" id="gymDeck" aria-label="Progress charts" aria-roledescription="carousel">
+      <header class="gym-deck-head">
+        <span class="gym-deck-dot" aria-hidden="true"></span>
+        <h2 class="gym-deck-name" id="gymDeckName">Progress</h2>
+        <span class="gym-deck-what" id="gymDeckWhat"></span>
+      </header>
+      <div class="gym-deck-view" id="gymDeckView">
+        <div class="gym-deck-track" id="gymDeckTrack"></div>
       </div>
-      <div class="gym-now-target" id="gymNowTarget"></div>
-      <div class="gym-now-block">
-        <div class="gym-now-label" id="gymNowDayLabel">Today</div>
-        <div class="gym-now-sets" id="gymNowToday"></div>
-      </div>
-      <div class="gym-now-block">
-        <div class="gym-now-label" id="gymNowLastLabel">Last time</div>
-        <div class="gym-now-sets" id="gymNowLast"></div>
-      </div>
+      <nav class="gym-deck-dots" id="gymDeckDots" aria-label="Chart pages"></nav>
     </section>
-
-    {{ if .Queue }}
-    <section class="panel" id="planHeader" aria-label="Training plan"></section>
-    {{ end }}
-
-    <div id="weekStreak"></div>
   </aside>
 </div>
 
@@ -141,6 +141,7 @@
 <script>
   window._gymBuildSHA = {{ .Version | json }};
 </script>
+<script src="{{ asset "js/gym-charts.js" }}"></script>
 <script src="{{ asset "js/gym.js" }}"></script>
 {{ template "footer.html" }}
 {{ end }}

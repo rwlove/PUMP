@@ -1,8 +1,9 @@
 /* ─── Gym touchscreen page (/gym/) ─────────────────────────────────────────
  * The workout page's own pieces (templates/workout.html) laid out for a
  * wall-mounted 1920×1080 landscape touch display, read from about a metre
- * away with a sweaty finger: three columns that each scroll on their own,
- * no page scroll, everything sized up. Loaded after index.css, so rules here
+ * away with a sweaty finger: the log and a context column that each scroll on
+ * their own, the exercise picker in a drawer off a left rail, no page scroll,
+ * everything sized up. Loaded after index.css, so rules here
  * override the phone/desktop layout only on this page. */
 
 /* Bigger type everywhere: Bootstrap and the app size in rem. */
@@ -26,11 +27,11 @@ main#main { height: 100%; }
 .gym-shell {
   display: grid;
   height: 100%;
-  grid-template-columns: minmax(300px, 22fr) minmax(0, 40fr) minmax(0, 38fr);
+  grid-template-columns: 76px minmax(0, 41fr) minmax(0, 59fr);
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
-    "top    top top"
-    "picker log context";
+    "top  top top"
+    "rail log context";
   gap: 14px;
   padding: 0 14px 14px;
 }
@@ -38,7 +39,6 @@ main#main { height: 100%; }
 /* No sideways scroll (a row's slide-in briefly overhangs); a little padding
    so the active exercise's outline isn't clipped by the scroll box. */
 .gym-col-log { grid-area: log; overflow-x: hidden; padding: 0 4px; }
-.gym-col-picker { grid-area: picker; overflow: hidden; }
 .gym-col-context { grid-area: context; display: flex; flex-direction: column; gap: 14px; }
 
 /* ─── Top bar: the shared date bar, plus a clock and page links ─────────── */
@@ -90,11 +90,71 @@ main#main { height: 100%; }
 .gym-top .date-nav-actions .d-sm-none { display: none !important; }
 .gym-top .date-nav-actions .d-none.d-sm-inline-flex { display: inline-flex !important; }
 
-/* ─── Picker column: chips on top, the list scrolls ─────────────────────── */
+/* ─── Picker drawer: off a rail at the left edge, over the log ──────────── */
+.gym-rail {
+  grid-area: rail;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 0;
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  background: var(--bs-body-bg);
+  color: var(--bs-emphasis-color);
+  box-shadow: var(--panel-shadow);
+}
+.gym-rail .bi { font-size: 2rem; line-height: 1; }
+.gym-rail span {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-weight: 800;
+  font-size: 1rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.gym-rail:active, .gym-drawer-open .gym-rail { background: var(--bs-secondary-bg); }
+.gym-scrim {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  z-index: 19;
+  margin: 0 -14px -14px;
+  background: rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.2s, visibility 0s 0.2s;
+}
+.gym-col-picker {
+  grid-row: 2;
+  grid-column: 1 / 3;
+  z-index: 20;
+  width: min(560px, 100%);
+  justify-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: hidden;
+  padding: 12px;
+  background: var(--bs-body-bg);
+  border: var(--panel-border);
+  border-radius: var(--panel-radius);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+  transform: translateX(calc(-100% - 40px));
+  visibility: hidden;
+  transition: transform 0.22s var(--ease-tactile), visibility 0s 0.22s;
+}
+.gym-drawer-open .gym-col-picker { transform: none; visibility: visible; transition: transform 0.22s var(--ease-tactile); }
+.gym-drawer-open .gym-scrim { opacity: 1; visibility: visible; transition: opacity 0.2s; }
+@media (prefers-reduced-motion: reduce) {
+  .gym-col-picker, .gym-scrim { transition: none !important; }
+}
+.gym-col-picker > #planHeader { margin: 0; flex-shrink: 0; }
+.gym-col-picker > #weekStreak { flex-shrink: 0; }
+.gym-col-picker > #weekStreak:empty { display: none; }
 .gym-col-picker #exercisePicker {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  flex: 1;
   min-height: 0 !important; /* the partial carries an inline 340px floor */
 }
 .gym-col-picker .exercise-list-area { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -142,7 +202,7 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   outline: 3px solid var(--pump-ink);
   outline-offset: 1px;
 }
-/* The row the current-exercise panel is about. */
+/* The row the progress deck is about. */
 .gym-col-log .workout-entry-group.gym-active { box-shadow: 0 0 0 2px var(--pump-ink), var(--panel-shadow); }
 
 /* ─── Context column ─────────────────────────────────────────────────────── */
@@ -166,10 +226,10 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   transition: font-size 0.2s var(--ease-tactile);
 }
 .gym-rest-actions { display: flex; gap: 8px; }
-.gym-rest[data-state="running"] { flex-direction: column; align-items: stretch; }
-.gym-rest[data-state="running"] .gym-rest-main { flex-direction: column; align-items: center; gap: 4px; }
-.gym-rest[data-state="running"] .gym-rest-time { font-size: 6.5rem; }
-.gym-rest[data-state="running"] .gym-rest-actions { justify-content: center; }
+.gym-rest { flex-shrink: 0; }
+.gym-rest[data-state="running"] .gym-rest-main { flex-direction: column; gap: 2px; }
+.gym-rest[data-state="running"] .gym-rest-time { font-size: 4.5rem; }
+.gym-rest[data-state="running"] { border-color: var(--pump-fill); }
 .gym-rest[data-state="done"] { border-color: var(--pump-ok-ink); }
 .gym-rest[data-state="done"] .gym-rest-time { color: var(--pump-ok-ink); }
 @media (prefers-reduced-motion: no-preference) {
@@ -194,31 +254,105 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .gym-btn-primary { background: var(--pump-fill); border-color: var(--pump-fill); color: #fff; }
 .gym-btn-primary:active { background: var(--pump-fill-deep); }
 
-/* Current exercise. */
-.gym-now { border-left: 6px solid var(--now-color, var(--pump-ink)); }
-.gym-now-head { display: flex; align-items: center; gap: 12px; }
-.gym-now-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--now-color, var(--pump-ink)); flex-shrink: 0; }
-.gym-now-name { font-size: 1.9rem; font-weight: 800; margin: 0; line-height: 1.15; }
-.gym-now-target { margin-top: 6px; font-size: 1.15rem; color: var(--bs-secondary-color); }
-.gym-now-target strong { color: var(--bs-emphasis-color); }
-.gym-now-block { margin-top: 14px; }
-.gym-now-label { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--bs-secondary-color); margin-bottom: 6px; }
-.gym-now-sets { display: flex; flex-wrap: wrap; gap: 8px; min-height: 2.2rem; }
-.gym-set-chip {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 2px;
-  padding: 6px 12px;
+/* ─── Progress deck: a moment page, then pages a swipe away ─────────────── */
+.gym-deck {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 6px solid var(--deck-color, var(--pump-ink));
+  padding: 14px 18px 12px;
+}
+.gym-deck-head { display: flex; align-items: baseline; gap: 12px; min-width: 0; margin-bottom: 10px; }
+.gym-deck-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--deck-color, var(--pump-ink)); flex-shrink: 0; align-self: center; }
+.gym-deck-name { font-size: 1.5rem; font-weight: 800; margin: 0; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gym-deck-what { font-size: 1.1rem; font-weight: 700; color: var(--bs-secondary-color); white-space: nowrap; flex-shrink: 0; }
+.gym-deck-view { flex: 1; min-height: 0; overflow: hidden; touch-action: pan-y; }
+.gym-deck-track { display: flex; height: 100%; transition: transform 0.25s var(--ease-tactile); }
+.gym-deck-track.is-dragging { transition: none; }
+@media (prefers-reduced-motion: reduce) { .gym-deck-track { transition: none; } }
+.gym-deck-page {
+  flex: 0 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.gym-deck-msg { display: flex; align-items: center; justify-content: center; color: var(--bs-secondary-color); font-size: 1.15rem; text-align: center; }
+.gym-deck-dots { display: flex; justify-content: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.gym-deck-dots:empty { display: none; }
+.gym-deck-dot-btn {
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid var(--bs-border-color);
   border-radius: var(--r-pill);
   background: var(--bs-tertiary-bg);
-  border: 1px solid var(--bs-border-color);
-  font-size: 1.1rem;
+  color: var(--bs-secondary-color);
+  font-size: 0.95rem;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
 }
-.gym-set-chip small { font-weight: 600; color: var(--bs-secondary-color); }
-.gym-set-chip.is-todo { background: none; border-style: dashed; color: var(--bs-secondary-color); }
-.gym-now-empty { color: var(--bs-secondary-color); font-size: 1rem; }
+.gym-deck-dot-btn.is-on { background: var(--pump-fill); border-color: var(--pump-fill); color: #fff; }
+
+.gym-card {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 12px;
+  border-radius: var(--r-card);
+  background: var(--bs-tertiary-bg);
+  overflow: hidden;
+}
+.gym-card-title { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--bs-secondary-color); margin-bottom: 6px; }
+.gym-card-body { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.gym-card-empty { margin: auto; color: var(--bs-secondary-color); font-size: 1rem; text-align: center; }
+.gym-chart-box { position: relative; flex: 1; min-height: 0; }
+.gym-delta.is-up { color: var(--pump-ok-ink); }
+.gym-delta.is-down { color: var(--pump-danger-ink); }
+.gym-delta.is-flat { color: var(--bs-secondary-color); }
+.gym-record { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #f5c542; color: #000; font-weight: 800; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; }
+
+/* #9: each session's sets as bars, reps on top. */
+.gym-strips { flex: 1; min-height: 0; display: flex; gap: 6px; padding-top: 18px; }
+.gym-strip { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.gym-strip-bars { flex: 1; min-height: 0; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 3px; }
+.gym-strip-bar { position: relative; flex: 0 1 14px; border-radius: 3px 3px 0 0; }
+.gym-strip-bar span { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); font-size: 0.72rem; font-weight: 700; color: var(--bs-body-color); }
+.gym-strip-d { font-size: 0.72rem; color: var(--bs-secondary-color); white-space: nowrap; }
+.gym-strip.is-today .gym-strip-d { color: var(--bs-emphasis-color); font-weight: 800; }
+
+/* #21: three tiles with their change since last session. */
+.gym-kpis { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gym-kpi { min-width: 0; display: flex; flex-direction: column; padding: 8px 10px; border-radius: var(--r-control); background: var(--bs-body-bg); }
+.gym-kpi-k { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--bs-secondary-color); }
+.gym-kpi-v { font-size: 1.5rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.gym-kpi-v small { font-size: 0.75rem; color: var(--bs-secondary-color); }
+.gym-kpi-d { font-size: 0.9rem; font-weight: 700; }
+.gym-kpi-spark { position: relative; flex: 1; min-height: 30px; margin-top: 4px; }
+
+/* #22: today's estimated 1RM, big. */
+.gym-big { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 14px; }
+.gym-big-v { font-size: 2.6rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.gym-big-v small { font-size: 1rem; color: var(--bs-secondary-color); }
+.gym-big-sub { font-size: 0.95rem; font-weight: 700; color: var(--bs-secondary-color); }
+
+/* #23: 26 weeks of days, training days shaded by strength. */
+.gym-freq-k { display: flex; gap: 22px; }
+.gym-freq-k div { display: flex; align-items: baseline; gap: 6px; }
+.gym-freq-k b { font-size: 1.5rem; font-weight: 800; line-height: 1; }
+.gym-freq-k span { font-size: 0.85rem; font-weight: 700; color: var(--bs-secondary-color); }
+.gym-freq {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 14px repeat(26, minmax(0, 1fr));
+  grid-template-rows: 14px repeat(7, minmax(0, 1fr));
+  gap: 3px;
+}
+.gym-freq i { border-radius: 2px; background: var(--bs-secondary-bg); }
+.gym-freq i.is-today { outline: 2px solid var(--bs-emphasis-color); outline-offset: -1px; }
+.gym-freq-m, .gym-freq-dl { font-size: 0.68rem; color: var(--bs-secondary-color); white-space: nowrap; overflow: visible; line-height: 14px; }
 
 /* ─── Keypad ─────────────────────────────────────────────────────────────── */
 .gym-keypad {

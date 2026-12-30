@@ -11,7 +11,7 @@ import (
 // workout page's data and partials (templates/workout.html), so index.js and
 // voltra.js run unchanged and every logging operation behaves as it does on
 // the phone. Only the layout (gym.css) and the kiosk extras (gym.js: on-screen
-// number entry, rest timer, current-exercise panel, wake/sleep) differ.
+// number entry, rest timer, progress charts, wake/sleep) differ.
 func gymHandler(c *gin.Context) {
 	guiData, ok := workoutGuiData(c, "gymHandler")
 	if !ok {
@@ -20,5 +20,7 @@ func gymHandler(c *gin.Context) {
 	// Compared against /api/wall/stream's build_changed so the kiosk reloads
 	// itself onto a newly deployed image.
 	guiData.Version = Version
+	// The context column's progress charts (gym-charts.js).
+	guiData.Charts = true
 	c.HTML(http.StatusOK, "gym.html", guiData)
 }

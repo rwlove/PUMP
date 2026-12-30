@@ -140,13 +140,13 @@ A coach — a person or an external agent — can author a training block (a **p
 
 ### Gym touchscreen (`/gym/`)
 
-Every set row on the workout page (and so on `/gym/`) shows the same set from the exercise's previous session (**LAST 135×12**): set N against set N, nothing when that session had fewer sets.
+Every set row on the workout page (and so on `/gym/`) shows the same set from the exercise's previous session (**LAST 135×12**): set N against set N, nothing when that session had fewer sets. Once a set is logged the hint turns green with ▲ if it beat last time's estimated 1RM and red with ▼ if it fell short, so trading weight for reps is judged fairly.
 
-`/gym/` is the workout page laid out for a wall-mounted 1920×1080 landscape touchscreen driven by a small kiosk PC: exercise picker, today's log and a context column side by side, each scrolling on its own, with no page scroll. It renders the workout page's own templates and scripts, so every logging operation (plan loading, ✓, edits, deletes, Voltra load, live sync with a phone) behaves exactly as on `/`. On top of that it adds:
+`/gym/` is the workout page laid out for a wall-mounted 1920×1080 landscape touchscreen driven by a small kiosk PC: today's log and a context column side by side, each scrolling on its own, with no page scroll, and the exercise picker (with the plan card) in a drawer off a rail at the left edge. The drawer opens by itself on an empty day and closes once an exercise is added. It renders the workout page's own templates and scripts, so every logging operation (plan loading, ✓, edits, deletes, Voltra load, live sync with a phone) behaves exactly as on `/`. On top of that it adds:
 
 - **On-screen number entry.** A kiosk has no soft keyboard, so tapping a set's weight or reps opens a grid of values beside the finger: 1–20 reps, or 16 weights in the exercise's step around the current one, with last time's value and the plan's tagged. One tap sets the number; *Log set* ticks the row, and *Keypad…* types anything off the grid. Other number fields open the keypad directly. Either way it writes the field like a keyboard would, so the page's normal autosave handles it.
 - **Rest timer.** Starts when a set is logged (✓, or a Voltra set completing), beeps at zero, and remembers the rest length chosen for each exercise on that screen.
-- **Current exercise.** What to do now (the set on the trainer, else the row just touched, else the next set to log, else the next planned exercise), the planned target and set count, today's sets of it, and what was done last time.
+- **Progress charts.** A deck of charts for the current exercise (the set on the trainer, else the row just touched, else the next set to log, else the next planned exercise), drawn from its full history. The first page follows the moment: *before a set* shows this set against last time, rep maxes, the rep records to beat and the 90-day trend; *resting* shows today's estimated 1RM against the record, the all-time trend, volume and recent sets; *done* scores today against last time and the best. Strength, Sets & volume and Records pages are a swipe away.
 - **Standby.** A black screen on `POST /api/wall/sleep` (tap to wake), and a self-reload when a new build is deployed.
 
 Kiosk hardware, browser setup and switching the panel off with the room: [`docs/gym-kiosk.md`](docs/gym-kiosk.md).

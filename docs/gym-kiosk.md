@@ -19,15 +19,17 @@ touch monitor ──HDMI + USB──▶ kiosk PC (sway + Chromium --kiosk)
 
 `/gym/` renders the workout page's own templates (`internal/web/templates/workout.html`)
 and runs its scripts (`index.js`, `voltra.js`) unchanged, so every logging
-operation behaves exactly as on `/`. `gym.css` lays the pieces out as three
-columns (picker | log | context) that each scroll on their own, and `gym.js`
-adds the kiosk extras:
+operation behaves exactly as on `/`. `gym.css` lays the pieces out as the log
+and a context column that each scroll on their own, with the picker in a
+drawer off a rail at the left edge, and `gym.js` adds the kiosk extras:
 
 | Feature | Behaviour |
 |---|---|
 | Number entry | Tapping a set's weight or reps opens a **value grid** beside the touch point (clear of the row's number boxes, so reps stays tappable while weight is open; flipped at the screen edge; it follows the row on scroll). Reps: 1–20. Weight: 16 values in the field's step (5 lb, 1 lb on a Voltra exercise) around the current value, fixed while the grid is open. Last time's value for that set and the plan's are tagged. One tap sets the value; **Log set** taps the row's ✓; **Keypad…** switches to the keypad. Other number fields (dialogs) open the keypad: digits, −/+ steps, **Next** to the set's next field, **Log set**. Both write the field and fire real `input`/`change` events, so index.js's own handlers save the value. Fields ask for no soft keyboard (`inputmode="none"`); a USB keyboard still works. |
 | Rest timer | Starts when a set is logged with ✓ or a Voltra set completes. −30 / +30 adjusts it; the length chosen for an exercise is remembered on that screen (`localStorage`). Beeps three times at zero through the monitor's speakers. |
-| Current exercise | Picks, in order: the set armed on the Voltra; an exercise picked or a row touched in the last two minutes; the row index.js marks as the next set (`.is-next`); the last set logged; the first unfinished planned exercise. Shows the planned target and set count, today's sets of it (dashed = still to do), and the most recent earlier day's sets. Its group in the log gets an outline. |
+| Picker drawer | The exercise picker, the plan card and the 7-day strip live in a drawer that slides over the log from the **Exercises** rail. It opens by itself when the day has no rows (once per day viewed, so closing it sticks), and closes after an exercise is added. Tapping outside closes it. |
+| Current exercise | Picks, in order: the set armed on the Voltra; an exercise picked or a row touched in the last two minutes; the row index.js marks as the next set (`.is-next`); the last set logged; the first unfinished planned exercise. Its group in the log gets an outline, and the progress charts are about it. |
+| Progress charts | `gym-charts.js` draws them from `GET /api/gym/context` (full history) plus the day's rows as they are typed. The first page is the current exercise's **moment**: *resting* while the rest timer runs; *before a set* while planned sets are still unlogged; otherwise *done*. Before: this set vs last time, rep maxes with today's sets as dots, rep records to beat, est. 1RM over 90 days. Resting: today's est. 1RM against the record, all-time trend with a 4-session average, volume per session, the last 8 sessions' sets. Done: today vs last vs best, change since last session, set by set, 26-week frequency. Then **Strength**, **Sets & volume** and **Records** pages, by swipe or the buttons under the deck. Before anything is logged, a planned exercise not yet in the log charts its prescription as the plan. An exercise with no weighted sets gets reps-based charts only. The caption names the exercise and where you are in it (e.g. "Before set 2 of 3"). |
 | Standby | `POST /api/wall/sleep` blacks the page out; `POST /api/wall/wake` or a tap brings it back, switching to today if the day has changed. The same stream's `build_changed` event reloads the page when a new image is deployed. |
 
 ### Exercise context API
@@ -42,6 +44,7 @@ pending (unconfirmed camera) sets.
 |---|---|---|
 | `Exercise` | Catalog entry and its focus muscles (primary first) | Library |
 | `History` | The last 5 earlier sessions' sets, newest first | — |
+| `Sessions` | Every earlier session's sets, oldest first (the progress charts) | — |
 | `Records` | All-time best estimated 1RM (Epley, `w × (1 + r/30)`) and heaviest set | Stats › Records |
 | `Trend` | Each day's best e1RM over the last 90 days | Stats › Overload |
 | `Body` | Sets credited to each of the exercise's muscles by any exercise over 7 days, primary ×1, secondary ×0.5 | Stats › Balance (muscles) |
@@ -158,9 +161,10 @@ is.
 - **`/gym/` page:** built and verified in headless Chrome at 1920×1080 with
   touch emulation, on a copy of the production database. Verified: plan
   loading, keypad entry, Log set, rest timer, current-exercise tracking,
-  standby, and self-reload on deploy.
+  the picker drawer, the progress charts in each moment, standby, and
+  self-reload on deploy.
 - **Exercise context API:** checked against the Stats page's own functions on
   the same production copy. Records, trend, muscle sets and recovery agree for
-  every trained exercise. The page doesn't show it yet.
+  every trained exercise. The progress charts use it.
 - **Kiosk PC and panel power:** not yet set up. The hardware isn't chosen, and
   the DPMS behaviour of this monitor hasn't been checked.

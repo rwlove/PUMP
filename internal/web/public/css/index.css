@@ -810,6 +810,9 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   color: var(--bs-secondary-color);
 }
 .entry-last-v { font-size: 0.9rem; font-weight: 700; color: var(--bs-body-color); opacity: 0.8; }
+/* A logged set against it, by estimated 1RM: beaten or not matched. */
+.entry-last.is-up .entry-last-v { color: var(--pump-ok-ink); opacity: 1; }
+.entry-last.is-down .entry-last-v { color: var(--pump-danger-ink); opacity: 1; }
 
 /* One explanation of suggested rows, above the log. */
 .prefill-hint {
