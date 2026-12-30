@@ -105,6 +105,8 @@ func TestParse(t *testing.T) {
 		{"set 2 ten reps", "edit_set set=2 r=10"},
 		{"set two ten reps", "edit_set set=2 r=10"},
 		{"set two, ten reps", "edit_set set=2 r=10"},
+		{"Set 2.10 reps", "edit_set set=2 r=10"},
+		{"Set 2, 10 reps.", "edit_set set=2 r=10"},
 		{"change set 3 to 140", "edit_set set=3 n=140"},
 		{"change set 3 to 140 pounds", "edit_set set=3 w=140"},
 		{"set 1 135 for 8", "edit_set set=1 w=135 r=8"},
@@ -181,6 +183,10 @@ func TestParse(t *testing.T) {
 		{"add incline press", "add_exercise ex=Incline Bench Press"},
 		{"add curl", "add_exercise ex=Hammer Curl"},
 		{"add underwater basket weaving", "unknown"},
+		{"at Hammer Curls.", "add_exercise ex=Hammer Curl sure"},
+		{"hammer curls", "add_exercise ex=Hammer Curl sure"},
+		{"incline press", "unknown"},
+		{"at 135", "unknown"},
 
 		// undo / cancel
 		{"undo", "undo"},

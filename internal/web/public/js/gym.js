@@ -19,7 +19,8 @@
 //     just touched) or else the first with sets still to do, and the deck's
 //     first page follows its moment: before a set, resting, or done; once
 //     the session is complete it shows the session and asks for its RPE;
-//   - wake/sleep and self-reload on deploy, from /api/wall/stream.
+//   - wake/sleep and self-reload on deploy, from /api/wall/stream;
+//   - window.GymKiosk, the small API gym-voice.js drives voice commands with.
 (function () {
   'use strict';
 
@@ -454,21 +455,27 @@
     if (rest.state === 'idle') startRest(current.name);
     else stopRest();
   });
+  function adjustRest(d) {
+    if (rest.state === 'running') {
+      rest.endAt = Math.max(Date.now(), rest.endAt + d * 1000);
+      rest.duration = Math.min(REST_MAX, Math.max(REST_MIN, rest.duration + d));
+    } else {
+      rest.duration = Math.min(REST_MAX, Math.max(REST_MIN, rest.duration + d));
+      if (rest.state === 'done') { clearInterval(rest.timer); rest.state = 'idle'; }
+    }
+    saveRestPref(rest.name || current.name, rest.duration);
+    saveRest();
+    renderRest();
+  }
   rest.root.querySelectorAll('[data-rest]').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var d = parseInt(b.dataset.rest, 10);
-      if (rest.state === 'running') {
-        rest.endAt = Math.max(Date.now(), rest.endAt + d * 1000);
-        rest.duration = Math.min(REST_MAX, Math.max(REST_MIN, rest.duration + d));
-      } else {
-        rest.duration = Math.min(REST_MAX, Math.max(REST_MIN, rest.duration + d));
-        if (rest.state === 'done') { clearInterval(rest.timer); rest.state = 'idle'; }
-      }
-      saveRestPref(rest.name || current.name, rest.duration);
-      saveRest();
-      renderRest();
-    });
+    b.addEventListener('click', function () { adjustRest(parseInt(b.dataset.rest, 10)); });
   });
+  // A rest of a given length, remembered for the exercise like ±30 is.
+  function setRest(name, secs) {
+    name = name || current.name || rest.name;
+    saveRestPref(name, Math.min(REST_MAX, Math.max(REST_MIN, secs)));
+    startRest(name);
+  }
   // A set logged with ✓ starts the rest. (Captured before index.js redraws
   // the row, so its exercise name is still readable.)
   log.addEventListener('click', function (e) {
@@ -1006,13 +1013,17 @@
   renderNow();
 
   // ─── Wake / sleep / self-reload ───────────────────────────────────────
+  // gym-voice.js listens for gym:wake / gym:sleep: the mic is on only while
+  // the screen is.
   function sleep() {
     if (kp.input) closeKeypad(true);
     document.body.classList.add('sleeping');
+    document.dispatchEvent(new CustomEvent('gym:sleep'));
   }
   function wake() {
     if (!document.body.classList.contains('sleeping')) return;
     document.body.classList.remove('sleeping');
+    document.dispatchEvent(new CustomEvent('gym:wake'));
     holdWakeLock();
     // Back from standby on a new day (overnight): show today.
     if (viewedDate() !== localDateStr(new Date()) && typeof goToToday === 'function') goToToday();
@@ -1030,6 +1041,39 @@
       },
     });
   });
+  // ─── Kiosk API (gym-voice.js) ─────────────────────────────────────────
+  // Voice commands act through these, the same paths a tap takes, so
+  // nothing here saves anything itself either.
+  window.GymKiosk = {
+    activeName: activeName,
+    upNext: upNext,
+    rowsFor: rowsFor,
+    isLogged: isLogged,
+    rowSet: rowSet,
+    rowName: rowName,
+    restState: function () { return { state: rest.state, endAt: rest.endAt, duration: rest.duration, name: rest.name }; },
+    restoreRest: function (s) {
+      rest.state = s.state; rest.endAt = s.endAt; rest.duration = s.duration; rest.name = s.name;
+      if (s.state === 'idle') clearInterval(rest.timer); else runRest();
+      saveRest();
+      renderRest();
+      scheduleRefresh();
+    },
+    startRest: startRest,
+    stopRest: stopRest,
+    setRest: setRest,
+    adjustRest: adjustRest,
+    // Write a number field as the keypad does: input, then a committed change.
+    writeField: function (inp, v) {
+      if (kp.input) closeKeypad(true);
+      inp.value = String(v);
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.dispatchEvent(new Event('change', { bubbles: true }));
+    },
+    fmtNum: fmtNum,
+    awake: function () { return !document.body.classList.contains('sleeping'); },
+  };
+
   $('gymSleep').addEventListener('click', function () {
     wake();
     fetch('/api/wall/wake', { method: 'POST' }).catch(function () {});

@@ -194,7 +194,8 @@ var rules = []rule{
 			return in, values(m[1], &in)
 		}},
 
-	{rx(`^(?:add|start|do|switch to|go to|next(?: exercise)?|let s do|lets do|now)(?: an?| the| some| exercise)* (.+)$`),
+	// "at" is whisper's frequent mishearing of a clipped "add".
+	{rx(`^(?:add|at|start|do|switch to|go to|next(?: exercise)?|let s do|lets do|now)(?: an?| the| some| exercise)* (.+)$`),
 		func(m []string, names []string) (Intent, bool) {
 			c := matchExercise(m[1], names)
 			if len(c) == 0 {
@@ -204,10 +205,18 @@ var rules = []rule{
 			return Intent{Kind: KindAddExercise, Candidates: c, Sure: sure}, true
 		}},
 
-	// Bare values last: "135 for 8", "10 reps", "8".
+	// Bare values: "135 for 8", "10 reps", "8".
 	{rx(`^(.+)$`), func(m []string, _ []string) (Intent, bool) {
 		in := Intent{Kind: KindLogSet}
 		return in, values(m[1], &in)
+	}},
+	// A bare exercise name, when it clearly is one ("hammer curls").
+	{rx(`^(.+)$`), func(m []string, names []string) (Intent, bool) {
+		c := matchExercise(m[1], names)
+		if len(c) == 0 || c[0].Score < 0.8 || len(c) > 1 && c[0].Score-c[1].Score < 0.15 {
+			return Intent{}, false
+		}
+		return Intent{Kind: KindAddExercise, Candidates: c[:1], Sure: true}, true
 	}},
 }
 

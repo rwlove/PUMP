@@ -13,7 +13,7 @@
     progress charts in a panel off a right rail;
     gym.js adds the kiosk extras: on-screen number entry (no soft keyboard on
     a kiosk), a rest timer, the progress-chart deck (gym-charts.js draws it),
-    and wake/sleep from /api/wall/stream.
+    and wake/sleep from /api/wall/stream; gym-voice.js adds voice commands.
 */}}
 <script src="{{ asset "js/dialog.js" }}"></script>
 <script src="{{ asset "js/index.js" }}"></script>
@@ -26,6 +26,11 @@
   <header class="gym-top">
     {{ template "workout-datebar" . }}
     <div class="gym-top-tools">
+      {{/* Voice commands (gym-voice.js): shown only when the server has them
+           configured. Tap to turn the mic off for this visit. */}}
+      <button type="button" class="gym-voice-chip" id="gymVoiceChip" data-state="wait" aria-pressed="true" hidden>
+        <i class="bi bi-mic" aria-hidden="true"></i><span class="gym-voice-chip-text">Voice…</span>
+      </button>
       <span class="gym-clock" id="gymClock" aria-hidden="true"></span>
       <nav class="gym-nav" aria-label="Pages">
         <a class="gym-nav-link" href="/stats/" title="Stats" aria-label="Stats"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></a>
@@ -135,6 +140,16 @@
   </div>
 </div>
 
+{{/* Voice command feedback: what was heard and what was done, with Undo. */}}
+<div class="gym-voice" id="gymVoice" role="status" aria-live="polite" data-state="listening" hidden>
+  <div class="gym-voice-body">
+    <div class="gym-voice-heard"></div>
+    <div class="gym-voice-text"></div>
+    <div class="gym-voice-choices"></div>
+  </div>
+  <button type="button" class="gym-btn gym-voice-undo" hidden>Undo</button>
+</div>
+
 {{/* Standby: shown on a "sleep" from /api/wall/stream (e.g. pump-cv sees an
      empty room). Black, so a panel that is still powered shows nothing. A
      tap wakes it. Panel power itself is switched outside the page. */}}
@@ -150,5 +165,6 @@
 </script>
 <script src="{{ asset "js/gym-charts.js" }}"></script>
 <script src="{{ asset "js/gym.js" }}"></script>
+<script src="{{ asset "js/gym-voice.js" }}" data-worklet="{{ asset "js/gym-voice-worklet.js" }}"></script>
 {{ template "footer.html" }}
 {{ end }}

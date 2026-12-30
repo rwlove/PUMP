@@ -271,3 +271,36 @@ func TestCacheEvicts(t *testing.T) {
 		t.Fatal("a was used recently and should stay")
 	}
 }
+
+// The cap ends a capture even when the page stops sending audio mid-command
+// (it used to be checked only as frames arrived).
+func TestSessionCapFiresWithoutFrames(t *testing.T) {
+	prev := captureCap
+	captureCap = 300 * time.Millisecond
+	t.Cleanup(func() { captureCap = prev })
+
+	wake := startFakeWake(t, 3, "pump")
+	cfg := Config{WakeAddr: wake.ln.Addr().String(), WakeWord: "pump",
+		Transcribe: func([]byte) (string, error) { return "rest ninety", nil }}
+	frames := make(chan []byte)
+	events := make(chan Event, 16)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go Run(ctx, cfg, frames, func(e Event) { events <- e })
+	<-events // ready
+	for i := 0; i < 3; i++ {
+		frames <- frame(50)
+	}
+	if e := <-events; e.Type != "listening" {
+		t.Fatalf("event = %q, want listening", e.Type)
+	}
+	frames <- frame(8000) // speech starts, then the stream goes quiet
+	select {
+	case e := <-events:
+		if e.Type != "heard" {
+			t.Fatalf("event = %q, want heard", e.Type)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("capture never ended without frames")
+	}
+}
