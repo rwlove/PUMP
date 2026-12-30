@@ -48,6 +48,10 @@ func RegisterRoutes(r *gin.Engine, s *store.PostgresStore, p *notify.Pushover, p
 	healthIngestKey = os.Getenv("HEALTH_INGEST_KEY")
 	planIngestKey = os.Getenv("PLAN_INGEST_KEY")
 	whisperAddr = os.Getenv("WHISPER_WYOMING_ADDR")
+	wakeAddr = os.Getenv("WYOMING_WAKE_ADDR")
+	wakeWord = conf.EnvOr("VOICE_WAKE_WORD", "pump")
+	ttsAddr = os.Getenv("WYOMING_TTS_ADDR")
+	ttsVoice = conf.EnvOr("WYOMING_TTS_VOICE", "af_sky")
 	registerRoutes(r)
 	slog.Debug("api routes registered",
 		slog.Bool("weight_ingest_key_configured", weightIngestKey != ""),
@@ -134,6 +138,12 @@ func registerRoutes(r *gin.Engine) {
 	// the self-hosted Wyoming/whisper service; same-origin, no auth beyond
 	// the app's own gateway. Returns 503 when WHISPER_WYOMING_ADDR is unset.
 	r.POST("/api/stt", postSTT)
+
+	// Voice commands for the /gym/ kiosk (see voice.go). Same-origin behind
+	// the app's gateway auth like the rest of the UI API.
+	r.GET("/api/voice/config", getVoiceConfig)
+	r.GET("/api/voice", getVoice)
+	r.GET("/api/voice/say", getVoiceSay)
 
 	// Body weight, gated by WEIGHT_INGEST_KEY. Off-cluster callers (the
 	// BLE-scale ESPHome firmware) reach these via a path-scoped Route that

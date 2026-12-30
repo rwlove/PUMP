@@ -41,6 +41,14 @@ import (
 //	PUMP_CV_URL        where to forward reference-clip uploads (e.g. http://pump-cv:8080)
 //	PUMP_CLIPS_DIR     local directory holding per-set clip mp4s, served at /clips/
 //
+// Voice (dictation and /gym/ voice commands; Wyoming services, host:port):
+//
+//	WHISPER_WYOMING_ADDR  faster-whisper speech-to-text; unset disables the mic
+//	WYOMING_WAKE_ADDR     openWakeWord; unset disables /gym/ voice commands
+//	VOICE_WAKE_WORD       wake model name                  (default: pump)
+//	WYOMING_TTS_ADDR      Kokoro text-to-speech; unset makes replies silent
+//	WYOMING_TTS_VOICE     TTS voice                         (default: af_sky)
+//
 // Treadmill cardio auto-capture (subscribes to the Z-Wave smart-plug wattage
 // zwave-js-ui publishes to MQTT; detects a session and logs it as cardio):
 //

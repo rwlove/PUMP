@@ -2,10 +2,10 @@ package api
 
 import (
 	"bufio"
-	"encoding/json"
-	"io"
 	"net"
 	"testing"
+
+	"github.com/rwlove/PUMP/internal/wyoming"
 )
 
 // fakeWyoming accepts one connection, reads the ASR exchange, and replies with
@@ -43,10 +43,11 @@ func (f *fakeWyoming) serve() {
 	r := bufio.NewReader(conn)
 	w := bufio.NewWriter(conn)
 	for {
-		typ, data, payload, err := readEventWithPayload(r)
+		ev, err := wyoming.Read(r)
 		if err != nil {
 			return
 		}
+		typ, data, payload := ev.Type, ev.Data, ev.Payload
 		switch typ {
 		case "transcribe":
 			if l, ok := data["language"].(string); ok {
@@ -58,41 +59,11 @@ func (f *fakeWyoming) serve() {
 			f.gotAudio = append(f.gotAudio, payload...)
 		case "audio-stop":
 			f.gotStop = true
-			_ = writeWyomingEvent(w, "transcript",
+			_ = wyoming.Write(w, "transcript",
 				map[string]any{"text": f.transcript}, nil)
 			return
 		}
 	}
-}
-
-// readEventWithPayload mirrors readWyomingEvent but also returns the payload,
-// which the fake server needs to reassemble the audio.
-func readEventWithPayload(r *bufio.Reader) (string, map[string]any, []byte, error) {
-	line, err := r.ReadBytes('\n')
-	if err != nil {
-		return "", nil, nil, err
-	}
-	var header map[string]any
-	if err := json.Unmarshal(line, &header); err != nil {
-		return "", nil, nil, err
-	}
-	typ, _ := header["type"].(string)
-	data, _ := header["data"].(map[string]any)
-	if dl, ok := header["data_length"].(float64); ok {
-		buf := make([]byte, int(dl))
-		if _, err := io.ReadFull(r, buf); err != nil {
-			return "", nil, nil, err
-		}
-		_ = json.Unmarshal(buf, &data)
-	}
-	var payload []byte
-	if pl, ok := header["payload_length"].(float64); ok {
-		payload = make([]byte, int(pl))
-		if _, err := io.ReadFull(r, payload); err != nil {
-			return "", nil, nil, err
-		}
-	}
-	return typ, data, payload, nil
 }
 
 func TestTranscribePCM_RoundTrip(t *testing.T) {

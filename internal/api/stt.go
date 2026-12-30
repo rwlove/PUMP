@@ -1,16 +1,14 @@
 package api
 
 import (
-	"bufio"
-	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/rwlove/PUMP/internal/wyoming"
 )
 
 // Speech-to-text for set-note dictation. The browser captures microphone
@@ -76,25 +74,22 @@ func postSTT(c *gin.Context) {
 // returns the first transcript. The connection is one-shot: dial, stream the
 // audio, read until the transcript, close.
 func transcribePCM(addr string, pcm []byte) (string, error) {
-	conn, err := net.DialTimeout("tcp", addr, 5*time.Second)
+	c, err := wyoming.Dial(addr, 5*time.Second)
 	if err != nil {
 		return "", err
 	}
-	defer conn.Close()
+	defer c.Close()
 	// A whole run — send audio, wait for the model — must finish inside this.
 	// large-v3-turbo on a short clip is well under this; the deadline is a
 	// backstop against a wedged service holding the request open.
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-
-	w := bufio.NewWriter(conn)
-	r := bufio.NewReader(conn)
+	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 
 	audioFmt := map[string]any{"rate": sttRate, "width": sttWidth, "channels": sttChannels}
 
-	if err := writeWyomingEvent(w, "transcribe", map[string]any{"language": "en"}, nil); err != nil {
+	if err := c.Send("transcribe", map[string]any{"language": "en"}, nil); err != nil {
 		return "", err
 	}
-	if err := writeWyomingEvent(w, "audio-start", audioFmt, nil); err != nil {
+	if err := c.Send("audio-start", audioFmt, nil); err != nil {
 		return "", err
 	}
 	// Chunk the PCM. Wyoming carries each chunk as a binary payload behind a
@@ -105,11 +100,11 @@ func transcribePCM(addr string, pcm []byte) (string, error) {
 		if end > len(pcm) {
 			end = len(pcm)
 		}
-		if err := writeWyomingEvent(w, "audio-chunk", audioFmt, pcm[i:end]); err != nil {
+		if err := c.Send("audio-chunk", audioFmt, pcm[i:end]); err != nil {
 			return "", err
 		}
 	}
-	if err := writeWyomingEvent(w, "audio-stop", nil, nil); err != nil {
+	if err := c.Send("audio-stop", nil, nil); err != nil {
 		return "", err
 	}
 
@@ -117,76 +112,13 @@ func transcribePCM(addr string, pcm []byte) (string, error) {
 	// one "transcript" after "audio-stop"; anything else (info, etc.) is
 	// skipped.
 	for {
-		typ, data, err := readWyomingEvent(r)
+		ev, err := c.Recv()
 		if err != nil {
 			return "", err
 		}
-		if typ == "transcript" {
-			text, _ := data["text"].(string)
+		if ev.Type == "transcript" {
+			text, _ := ev.Data["text"].(string)
 			return text, nil
 		}
 	}
-}
-
-// writeWyomingEvent frames one event: a JSON header line, then the optional
-// binary payload. data is embedded inline in the header (the reader accepts
-// both inline data and the length-prefixed form; inline is simpler to emit).
-func writeWyomingEvent(w *bufio.Writer, typ string, data map[string]any, payload []byte) error {
-	header := map[string]any{"type": typ}
-	if data != nil {
-		header["data"] = data
-	}
-	if payload != nil {
-		header["payload_length"] = len(payload)
-	}
-	b, err := json.Marshal(header)
-	if err != nil {
-		return err
-	}
-	if _, err := w.Write(append(b, '\n')); err != nil {
-		return err
-	}
-	if payload != nil {
-		if _, err := w.Write(payload); err != nil {
-			return err
-		}
-	}
-	return w.Flush()
-}
-
-// readWyomingEvent reads one event. The header may carry data inline, or as a
-// length-prefixed JSON blob (data_length) that overrides it; a payload_length
-// binary blob may follow. We only need the type and data, but both length
-// blocks must be consumed to stay framed for the next event.
-func readWyomingEvent(r *bufio.Reader) (string, map[string]any, error) {
-	line, err := r.ReadBytes('\n')
-	if err != nil {
-		return "", nil, err
-	}
-	var header map[string]any
-	if err := json.Unmarshal(line, &header); err != nil {
-		return "", nil, err
-	}
-	typ, _ := header["type"].(string)
-	data, _ := header["data"].(map[string]any)
-
-	if dl, ok := header["data_length"].(float64); ok {
-		// Cap the allocation from an attacker/bug-influenced length. The
-		// Wyoming service is trusted, but a compromised/buggy one returning a
-		// huge data_length would OOM this memory-limited pod in a single make.
-		if dl < 0 || dl > 1<<20 {
-			return "", nil, fmt.Errorf("wyoming: data_length %.0f out of range", dl)
-		}
-		buf := make([]byte, int(dl))
-		if _, err := io.ReadFull(r, buf); err != nil {
-			return "", nil, err
-		}
-		_ = json.Unmarshal(buf, &data)
-	}
-	if pl, ok := header["payload_length"].(float64); ok {
-		if _, err := io.CopyN(io.Discard, r, int64(pl)); err != nil {
-			return "", nil, err
-		}
-	}
-	return typ, data, nil
 }
