@@ -20,8 +20,9 @@ touch monitor ──HDMI + USB──▶ kiosk PC (sway + Chromium --kiosk)
 `/gym/` renders the workout page's own templates (`internal/web/templates/workout.html`)
 and runs its scripts (`index.js`, `voltra.js`) unchanged, so every logging
 operation behaves exactly as on `/`. `gym.css` lays the pieces out as the log
-and a context column that each scroll on their own, with the picker in a
-drawer off a rail at the left edge, and `gym.js` adds the kiosk extras:
+under a rest timer, the picker in a drawer off a rail at the left edge, and
+the progress charts in a panel off a rail at the right edge. `gym.js` adds the
+kiosk extras:
 
 | Feature | Behaviour |
 |---|---|
@@ -29,6 +30,7 @@ drawer off a rail at the left edge, and `gym.js` adds the kiosk extras:
 | Rest timer | Starts when a set is logged with ✓ or a Voltra set completes. −30 / +30 adjusts it; the length chosen for an exercise is remembered on that screen (`localStorage`). Beeps three times at zero through the monitor's speakers. |
 | Picker drawer | The exercise picker, the plan card and the 7-day strip live in a drawer that slides over the log from the **Exercises** rail. It covers exactly the log column, so the rail stays visible and turns into a **Close** button while it's open. It opens by itself when the day has no rows (once per day viewed, so closing it sticks), and closes after an exercise is added. Tapping the dimmed log or charts closes it too. |
 | Current exercise | Picks, in order: the set armed on the Voltra; an exercise picked or a row touched in the last two minutes; the row index.js marks as the next set (`.is-next`); the last set logged; the first unfinished planned exercise. Its group in the log gets an outline, and the progress charts are about it. |
+| Charts panel | The **Progress** rail at the right edge opens and closes the charts. It's a panel beside the log (the right 59%), not an overlay, so sets can still be logged with it open; closed, the log takes the width. It stays as last left on that screen (`localStorage`), open the first time. Its rail turns into **Close** while it's open. |
 | Progress charts | `gym-charts.js` draws them from `GET /api/gym/context` (full history) plus the day's rows as they are typed. The first page is the current exercise's **moment**: *resting* while the rest timer runs; *before a set* while planned sets are still unlogged; otherwise *done*. Before: this set vs last time, rep maxes with today's sets as dots, rep records to beat, est. 1RM over 90 days. Resting: today's est. 1RM against the record, all-time trend with a 4-session average, volume per session, the last 8 sessions' sets. Done: today vs last vs best, change since last session, set by set, 26-week frequency. Then **Strength**, **Sets & volume** and **Records** pages, by swipe or the buttons under the deck. Before anything is logged, a planned exercise not yet in the log charts its prescription as the plan. An exercise with no weighted sets gets reps-based charts only. The caption names the exercise and where you are in it (e.g. "Before set 2 of 3"). |
 | Standby | `POST /api/wall/sleep` blacks the page out; `POST /api/wall/wake` or a tap brings it back, switching to today if the day has changed. The same stream's `build_changed` event reloads the page when a new image is deployed. |
 
