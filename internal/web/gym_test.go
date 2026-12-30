@@ -76,7 +76,7 @@ func TestGymPageCarriesWorkoutDOMContract(t *testing.T) {
 func TestGymPageKioskExtras(t *testing.T) {
 	out := renderPage(t, "gym.html", gymTestData(true))
 	for _, want := range []string{
-		`id="gymKeypad"`, `id="gymRest"`, `id="gymNow"`, `id="gymSleep"`,
+		`id="gymKeypad"`, `id="gymPick"`, `id="gymKeys"`, `id="gymRest"`, `id="gymNow"`, `id="gymSleep"`,
 		"js/gym.js", "js/wall-events.js", "js/index.js", "js/voltra.js", "css/gym.css",
 		"window._gymBuildSHA", "v9.9.9", "Lat Pulldown",
 	} {

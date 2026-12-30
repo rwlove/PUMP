@@ -118,6 +118,7 @@ main#main { height: 100%; }
   font-variant-numeric: tabular-nums;
   caret-color: transparent; /* the keypad is the editor */
 }
+.gym-col-log .entry-num::selection { background: transparent; }
 .gym-col-log .entry-mic-btn,
 .gym-col-log .entry-prior-note-btn,
 .gym-col-log .entry-confirm-btn,
@@ -231,6 +232,20 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
 }
 .gym-keypad[hidden] { display: none; }
+.gym-keypad.is-grid { width: 470px; }
+.gym-keypad-cur { margin-left: auto; font-size: 1.8rem; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; color: var(--bs-emphasis-color); }
+.gym-keypad-cur[hidden], .gym-pick[hidden], .gym-keys[hidden] { display: none; }
+/* The value grid: one tap sets the number. */
+.gym-pick-grid { display: grid; gap: 8px; }
+.gym-key.gym-pick-v { position: relative; height: 60px; font-size: 1.4rem; font-variant-numeric: tabular-nums; }
+.gym-key.gym-pick-v.is-cur { background: var(--bs-primary); border-color: var(--bs-primary); color: #fff; }
+.gym-pick-tag {
+  position: absolute; top: 3px; right: 6px;
+  font-size: 0.62rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+  color: #f5c542; /* same on the tile and the highlighted tile */
+}
+.gym-pick-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.gym-pick-foot:has(> [hidden]) { grid-template-columns: 1fr; }
 .gym-keypad-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .gym-keypad-what { flex: 1; min-width: 0; font-weight: 700; font-size: 0.95rem; color: var(--bs-secondary-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gym-keypad-close { width: 48px; height: 48px; border: 0; background: none; color: var(--bs-secondary-color); font-size: 1.2rem; border-radius: var(--r-control); }
@@ -277,3 +292,8 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 }
 body.sleeping .gym-sleep { display: flex; }
 .gym-sleep-msg { color: #222; font-size: 0.9rem; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* Last session's matching set, sized to read from the bench. */
+.gym-col-log .entry-last { gap: 10px; }
+.gym-col-log .entry-last-k { font-size: 0.75rem; }
+.gym-col-log .entry-last-v { font-size: 1.3rem; font-weight: 800; }

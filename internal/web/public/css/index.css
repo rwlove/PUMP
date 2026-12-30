@@ -794,6 +794,23 @@ body.drag-active { user-select: none; -webkit-user-select: none; cursor: grabbin
   white-space: nowrap;
 }
 
+/* The same set from last session ("LAST 135×12"), beside the target. */
+.entry-last {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.entry-last-k {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bs-secondary-color);
+}
+.entry-last-v { font-size: 0.9rem; font-weight: 700; color: var(--bs-body-color); opacity: 0.8; }
+
 /* One explanation of suggested rows, above the log. */
 .prefill-hint {
   margin: 0 0 10px;

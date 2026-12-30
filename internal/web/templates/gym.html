@@ -86,32 +86,45 @@
 <div class="gym-keypad" id="gymKeypad" role="dialog" aria-label="Number entry" hidden>
   <div class="gym-keypad-head">
     <span class="gym-keypad-what" id="gymKeypadWhat"></span>
+    <output class="gym-keypad-cur" id="gymKeypadCur"></output>
     <button type="button" class="gym-keypad-close" data-key="done" aria-label="Close"><i class="bi bi-x-lg" aria-hidden="true"></i></button>
   </div>
-  <div class="gym-keypad-step">
-    <button type="button" class="gym-key gym-key-step" data-key="minus" id="gymKeyMinus">−5</button>
-    <output class="gym-keypad-value" id="gymKeypadValue"></output>
-    <button type="button" class="gym-key gym-key-step" data-key="plus" id="gymKeyPlus">+5</button>
+  <!-- A set's weight or reps: tap the value. Last time and the plan are tagged. -->
+  <div class="gym-pick" id="gymPick">
+    <div class="gym-pick-grid" id="gymPickGrid"></div>
+    <div class="gym-pick-foot">
+      <button type="button" class="gym-key gym-key-wide" data-key="keys">Keypad…</button>
+      <button type="button" class="gym-key gym-key-wide gym-key-log" data-key="log" id="gymPickLog">
+        <i class="bi bi-check-lg" aria-hidden="true"></i> Log set
+      </button>
+    </div>
   </div>
-  <div class="gym-keypad-grid">
-    <button type="button" class="gym-key" data-key="1">1</button>
-    <button type="button" class="gym-key" data-key="2">2</button>
-    <button type="button" class="gym-key" data-key="3">3</button>
-    <button type="button" class="gym-key" data-key="4">4</button>
-    <button type="button" class="gym-key" data-key="5">5</button>
-    <button type="button" class="gym-key" data-key="6">6</button>
-    <button type="button" class="gym-key" data-key="7">7</button>
-    <button type="button" class="gym-key" data-key="8">8</button>
-    <button type="button" class="gym-key" data-key="9">9</button>
-    <button type="button" class="gym-key" data-key="." id="gymKeyDot">.</button>
-    <button type="button" class="gym-key" data-key="0">0</button>
-    <button type="button" class="gym-key" data-key="back" aria-label="Delete"><i class="bi bi-backspace" aria-hidden="true"></i></button>
-  </div>
-  <div class="gym-keypad-foot">
-    <button type="button" class="gym-key gym-key-wide" data-key="next" id="gymKeyNext">Next</button>
-    <button type="button" class="gym-key gym-key-wide gym-key-log" data-key="log" id="gymKeyLog">
-      <i class="bi bi-check-lg" aria-hidden="true"></i> Log set
-    </button>
+  <div class="gym-keys" id="gymKeys">
+    <div class="gym-keypad-step">
+      <button type="button" class="gym-key gym-key-step" data-key="minus" id="gymKeyMinus">−5</button>
+      <output class="gym-keypad-value" id="gymKeypadValue"></output>
+      <button type="button" class="gym-key gym-key-step" data-key="plus" id="gymKeyPlus">+5</button>
+    </div>
+    <div class="gym-keypad-grid">
+      <button type="button" class="gym-key" data-key="1">1</button>
+      <button type="button" class="gym-key" data-key="2">2</button>
+      <button type="button" class="gym-key" data-key="3">3</button>
+      <button type="button" class="gym-key" data-key="4">4</button>
+      <button type="button" class="gym-key" data-key="5">5</button>
+      <button type="button" class="gym-key" data-key="6">6</button>
+      <button type="button" class="gym-key" data-key="7">7</button>
+      <button type="button" class="gym-key" data-key="8">8</button>
+      <button type="button" class="gym-key" data-key="9">9</button>
+      <button type="button" class="gym-key" data-key="." id="gymKeyDot">.</button>
+      <button type="button" class="gym-key" data-key="0">0</button>
+      <button type="button" class="gym-key" data-key="back" aria-label="Delete"><i class="bi bi-backspace" aria-hidden="true"></i></button>
+    </div>
+    <div class="gym-keypad-foot">
+      <button type="button" class="gym-key gym-key-wide" data-key="next" id="gymKeyNext">Next</button>
+      <button type="button" class="gym-key gym-key-wide gym-key-log" data-key="log" id="gymKeyLog">
+        <i class="bi bi-check-lg" aria-hidden="true"></i> Log set
+      </button>
+    </div>
   </div>
 </div>
 

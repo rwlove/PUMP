@@ -140,9 +140,11 @@ A coach — a person or an external agent — can author a training block (a **p
 
 ### Gym touchscreen (`/gym/`)
 
+Every set row on the workout page (and so on `/gym/`) shows the same set from the exercise's previous session (**LAST 135×12**): set N against set N, nothing when that session had fewer sets.
+
 `/gym/` is the workout page laid out for a wall-mounted 1920×1080 landscape touchscreen driven by a small kiosk PC: exercise picker, today's log and a context column side by side, each scrolling on its own, with no page scroll. It renders the workout page's own templates and scripts, so every logging operation (plan loading, ✓, edits, deletes, Voltra load, live sync with a phone) behaves exactly as on `/`. On top of that it adds:
 
-- **On-screen number entry.** A kiosk has no soft keyboard, so tapping a weight or reps opens a keypad (digits, −/+ steps, *Next* to the reps, *Log set*). It types into the field like a keyboard would, so the page's normal autosave handles it.
+- **On-screen number entry.** A kiosk has no soft keyboard, so tapping a set's weight or reps opens a grid of values beside the finger: 1–20 reps, or 16 weights in the exercise's step around the current one, with last time's value and the plan's tagged. One tap sets the number; *Log set* ticks the row, and *Keypad…* types anything off the grid. Other number fields open the keypad directly. Either way it writes the field like a keyboard would, so the page's normal autosave handles it.
 - **Rest timer.** Starts when a set is logged (✓, or a Voltra set completing), beeps at zero, and remembers the rest length chosen for each exercise on that screen.
 - **Current exercise.** What to do now (the set on the trainer, else the row just touched, else the next set to log, else the next planned exercise), the planned target and set count, today's sets of it, and what was done last time.
 - **Standby.** A black screen on `POST /api/wall/sleep` (tap to wake), and a self-reload when a new build is deployed.
