@@ -5,8 +5,9 @@
 //
 //   - a clock, and kiosk hardening (no long-press menu, screen kept awake);
 //   - on-screen number entry: a kiosk has no soft keyboard, so tapping a
-//     number opens a keypad that types into the field with real input/change
-//     events, which index.js's own handlers save;
+//     number opens a popup at the finger, a grid of values to tap for a
+//     set's weight or reps (a keypad for anything else), that writes the
+//     field with real input/change events, which index.js's own handlers save;
 //   - a rest timer that starts when a set is logged (✓, or a Voltra set
 //     completing) and beeps at zero;
 //   - the current-exercise panel: what to do now, today's sets of it, and
@@ -85,10 +86,12 @@
 
   // ─── On-screen number entry ───────────────────────────────────────────
   var kp = {
-    root: $('gymKeypad'), what: $('gymKeypadWhat'), value: $('gymKeypadValue'),
+    root: $('gymKeypad'), what: $('gymKeypadWhat'), value: $('gymKeypadValue'), cur: $('gymKeypadCur'),
     minus: $('gymKeyMinus'), plus: $('gymKeyPlus'), dot: $('gymKeyDot'),
     next: $('gymKeyNext'), logBtn: $('gymKeyLog'),
+    pick: $('gymPick'), pickGrid: $('gymPickGrid'), pickLog: $('gymPickLog'), keys: $('gymKeys'),
     input: null, start: '', fresh: true, step: 1, decimals: true,
+    mode: 'keys', anchor: null,
   };
   var NUM_FIELDS = '#todayEx input.entry-num, .modal input[type="number"]';
 
@@ -130,26 +133,92 @@
       ? row.querySelector('.entry-confirm-btn') : null;
   }
 
-  // A log field's keypad sits over the picker column, level with the row, so
-  // the row being typed into (its other number and its ✓) stays in view; a
-  // modal field's sits beside the field.
-  var pickerCol = document.querySelector('.gym-col-picker');
+  // The popup opens where the finger touched the field: level with the touch
+  // point and just beside it, flipped to the other side at the screen edge,
+  // so the hand never covers it. On a set row it also clears the row's
+  // number boxes, so the reps box stays tappable while weight is open. The
+  // point is kept relative to the field, so it follows the row when the log
+  // scrolls. A field reached without a touch (Next, a USB keyboard) anchors
+  // at its right edge.
+  var lastTap = null;
+  document.addEventListener('pointerdown', function (e) {
+    if (e.target.matches && e.target.matches(NUM_FIELDS)) lastTap = { el: e.target, x: e.clientX, y: e.clientY, t: Date.now() };
+  }, true);
+  function anchorFor(inp) {
+    var r = inp.getBoundingClientRect();
+    if (lastTap && lastTap.el === inp && Date.now() - lastTap.t < 1500) return { dx: lastTap.x - r.left, dy: lastTap.y - r.top };
+    return { dx: r.width - 28, dy: r.height / 2 };
+  }
   function placeKeypad(inp) {
     var r = inp.getBoundingClientRect(), W = kp.root.offsetWidth, H = kp.root.offsetHeight;
-    var left;
-    if (pickerCol && inp.closest('#todayEx')) {
-      var c = pickerCol.getBoundingClientRect();
-      left = c.left + (c.width - W) / 2;
-    } else {
-      left = r.right + 16;
-      if (left + W > window.innerWidth - 8) left = r.left - W - 16;
-    }
+    var a = kp.anchor || anchorFor(inp), x = r.left + a.dx, y = r.top + a.dy;
+    var fields = rowFields(inp), lastR = fields[fields.length - 1].getBoundingClientRect(), firstR = fields[0].getBoundingClientRect();
+    var left = Math.max(x + 44, lastR.right + 16);
+    if (left + W > window.innerWidth - 8) left = Math.min(x - 44, firstR.left - 16) - W;
     left = Math.max(8, Math.min(left, window.innerWidth - W - 8));
-    var top = Math.max(8, Math.min(r.top + r.height / 2 - H / 2, window.innerHeight - H - 8));
+    var top = Math.max(8, Math.min(y - H / 2, window.innerHeight - H - 8));
     kp.root.style.left = left + 'px';
     kp.root.style.top = top + 'px';
   }
+
+  // ─── Value grid (a set's weight or reps) ──────────────────────────────
+  // Reps are 1–20. A weight is 16 values in the field's step around the
+  // current value (or the plan's, or last time's). Last time's value for this
+  // set and the plan's are tagged; the current one is highlighted.
+  function rowOrdinal(row) {
+    var b = row.querySelector('.set-badge'), n = b ? parseInt(b.textContent.replace(/\D+/g, ''), 10) : NaN;
+    return isFinite(n) ? n : 1;
+  }
+  function pickTags(inp) {
+    var row = inp.closest('.workout-entry'), tags = {};
+    if (!row) return tags;
+    var add = function (v, t) { if (v == null || !isFinite(v)) return; v = Number(v); tags[v] = tags[v] ? tags[v] + ' · ' + t : t; };
+    var target = row.dataset.target || '', m;
+    if (inp.name === 'weight' && (m = target.match(/Target (\d+(?:\.\d+)?) lb/))) add(parseFloat(m[1]), 'plan');
+    if (inp.name === 'reps' && (m = target.match(/(\d+)(?:–\d+)? reps/))) add(parseInt(m[1], 10), 'plan');
+    var prior = typeof priorSetAt === 'function' ? priorSetAt(rowName(row), rowOrdinal(row), window.today) : null;
+    if (prior) {
+      var s = prior.set;
+      add(inp.name === 'reps' ? s.Reps : inp.name === 'added_weight' ? (Number(s.AddedWeight) || 0) : s.Weight, 'last');
+    }
+    return tags;
+  }
+  function pickValues(inp, tags) {
+    var vals = [], i;
+    if (inp.name === 'reps') { for (i = 1; i <= 20; i++) vals.push(i); return { vals: vals, cols: 5 }; }
+    var step = kp.step, cur = parseFloat(inp.value), center = isFinite(cur) && cur > 0 ? cur : NaN;
+    if (!isFinite(center)) {
+      var tv = Object.keys(tags).map(Number);
+      center = tv.length ? tv[0] : 0;
+    }
+    var floor = inp.name === 'added_weight' ? 0 : step;
+    var base = Math.max(floor, Math.round(center / step) * step - 7 * step);
+    for (i = 0; i < 16; i++) vals.push(Math.round((base + i * step) * 100) / 100);
+    return { vals: vals, cols: 4 };
+  }
+  // The values are chosen once, when the grid opens, so a tap never moves
+  // the tiles under the finger; later renders only move the highlight.
+  function renderPick() {
+    var inp = kp.input, tags = kp.pickTags || (kp.pickTags = pickTags(inp));
+    var pv = kp.pickVals || (kp.pickVals = pickValues(inp, tags)), cur = parseFloat(inp.value);
+    var unit = inp.name === 'reps' ? ' reps' : ' lb';
+    kp.pickGrid.style.gridTemplateColumns = 'repeat(' + pv.cols + ', 1fr)';
+    kp.pickGrid.innerHTML = pv.vals.map(function (v) {
+      var t = tags[v] || '';
+      return '<button type="button" class="gym-key gym-pick-v' + (v === cur ? ' is-cur' : '') + '" data-key="v:' + v + '"' +
+        ' aria-label="' + fmtNum(v) + unit + (t ? ', ' + t : '') + '"' + (v === cur ? ' aria-pressed="true"' : '') + '>' + fmtNum(v) +
+        (t ? '<span class="gym-pick-tag" aria-hidden="true">' + t + '</span>' : '') + '</button>';
+    }).join('');
+  }
   function renderKeypad() {
+    var grid = kp.mode === 'grid';
+    kp.root.classList.toggle('is-grid', grid);
+    kp.pick.hidden = !grid;
+    kp.keys.hidden = grid;
+    kp.cur.hidden = !grid;
+    kp.cur.textContent = kp.input.value === '' ? '–' : kp.input.value;
+    kp.pickLog.hidden = !rowConfirm(kp.input);
+    if (grid) renderPick();
     kp.value.textContent = kp.input.value === '' ? '–' : kp.input.value;
     var stepText = fmtNum(kp.step);
     kp.minus.textContent = '−' + stepText;
@@ -170,6 +239,10 @@
     kp.step = st.step;
     kp.decimals = st.decimals;
     kp.what.textContent = fieldLabel(inp);
+    // A set's fields open on the value grid; any other number on the keypad.
+    kp.mode = inp.closest('#todayEx .workout-entry') ? 'grid' : 'keys';
+    kp.pickTags = kp.pickVals = null;
+    kp.anchor = anchorFor(inp);
     document.querySelectorAll('.gym-editing').forEach(function (e) { e.classList.remove('gym-editing'); });
     inp.classList.add('gym-editing');
     kp.root.hidden = false;
@@ -192,6 +265,7 @@
       if (blur && document.activeElement === kp.input) kp.input.blur();
     }
     kp.input = null;
+    kp.anchor = null;
     kp.root.hidden = true;
   }
   function setValue(v) {
@@ -203,7 +277,17 @@
     var inp = kp.input;
     if (!inp || !inp.isConnected) { closeKeypad(false); return; }
     var v = kp.fresh ? '' : inp.value;
-    if (/^[0-9]$/.test(key)) {
+    if (key.indexOf('v:') === 0) {
+      // A tapped value is the edit: write it and hand it over at once.
+      kp.fresh = false;
+      setValue(fmtNum(parseFloat(key.slice(2))));
+      commit();
+    } else if (key === 'keys') {
+      kp.mode = 'keys';
+      kp.fresh = true;
+      renderKeypad();
+      placeKeypad(inp);
+    } else if (/^[0-9]$/.test(key)) {
       if (v.replace('.', '').length >= 6) return;
       v = (v === '0' ? '' : v) + key;
       kp.fresh = false;

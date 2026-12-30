@@ -889,6 +889,61 @@ function getAutoFillData(name, setPosition, currentDate) {
     return daySets[idx];
 }
 
+// priorSetAt returns {set, date} for the same set number (1-indexed) of the
+// most recent earlier date this exercise was done, or null when that session
+// had fewer sets. Unlike getAutoFillData it never clamps to the last set: the
+// "Last" hint must not show set 3's numbers on a fourth set. Only dates inside
+// the loaded window (window._allSets) are seen.
+function priorSetAt(name, setPosition, currentDate) {
+    var sets = window._allSets;
+    if (!sets || !currentDate) return null;
+    var lastDate = '', daySets = [];
+    for (var i = 0; i < sets.length; i++) {
+        var s = sets[i];
+        if (s.Name !== name || s.Pending || s.Date >= currentDate) continue;
+        if (s.Date > lastDate) { lastDate = s.Date; daySets = []; }
+        if (s.Date === lastDate) daySets.push(s);
+    }
+    if (!lastDate) return null;
+    // _allSets is in id order; a day's display order is its position.
+    daySets.sort(function(a, b) { return (a.Position || 0) - (b.Position || 0) || a.ID - b.ID; });
+    var set = daySets[setPosition - 1];
+    return set ? { set: set, date: lastDate } : null;
+}
+
+// lastSetLabel formats a set as "135×12"; a bodyweight set reads "BW×10" or
+// "BW+25×8" (its Weight is the body-weight snapshot, not the load chosen).
+function lastSetLabel(s) {
+    var reps = Number(s.Reps) || 0;
+    if (s.AddedWeight !== undefined && s.AddedWeight !== null) {
+        var add = Number(s.AddedWeight) || 0;
+        return 'BW' + (add ? '+' + add : '') + '×' + reps;
+    }
+    return Number(s.Weight) + '×' + reps;
+}
+
+// renderLastSet shows, on a set row, the same set from the exercise's previous
+// session ("LAST 135×12"), or removes the hint when there is none. It lives in
+// .entry-meta beside the coach's target: between the fields and the actions on
+// wide screens, on the caption line under the row on a phone.
+function renderLastSet(entry, name, ordinal) {
+    var meta = entry.querySelector('.entry-meta');
+    if (!meta) return;
+    var el = meta.querySelector('.entry-last');
+    var prior = priorSetAt(name, ordinal, today);
+    if (!prior) { if (el) el.remove(); return; }
+    if (!el) {
+        el = document.createElement('span');
+        el.className = 'entry-last';
+        meta.appendChild(el);
+    }
+    var label = lastSetLabel(prior.set);
+    var when = parseDateStr(prior.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+    el.title = 'Set ' + ordinal + ' last time (' + when + '): ' + label;
+    el.innerHTML = '<span class="entry-last-k" aria-hidden="true">Last</span> <span class="entry-last-v">' + escapeHtml(label) + '</span>' +
+        '<span class="visually-hidden"> (set ' + ordinal + ' last time, ' + escapeHtml(when) + ')</span>';
+}
+
 // exerciseByName returns the exercise metadata object (from window._allExs)
 // for a name, or null. Used to read the Bodyweight flag when building a row.
 function exerciseByName(name) {
@@ -3208,6 +3263,7 @@ function refreshSetBadges() {
     // inputs' accessible names follow the renumbering.
     rows.forEach(function(r) {
         if (r.badge) r.badge.innerHTML = '<span class="set-badge-word">Set </span>' + r.ordinal;
+        renderLastSet(r.entry, r.name, r.ordinal);
         r.entry.querySelectorAll('.entry-num').forEach(function(inp) {
             var lbl = inp.getAttribute('aria-label');
             if (lbl) inp.setAttribute('aria-label', lbl.replace(/ set \d+ /, ' set ' + r.ordinal + ' '));
