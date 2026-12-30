@@ -9,14 +9,16 @@
 //     set's weight or reps (a keypad for anything else), that writes the
 //     field with real input/change events, which index.js's own handlers save;
 //   - a rest timer that starts when a set is logged (✓, or a Voltra set
-//     completing) and beeps at zero;
+//     completing), shows the next set, and at zero turns into a green "Go"
+//     that counts the overtime;
 //   - the exercise picker in a drawer off a left rail, open by itself on an
 //     empty day and closed again once an exercise is added;
 //   - a panel of progress charts (drawn by gym-charts.js), opened and closed
 //     from a right rail and left as it was last left on this screen, for the current
 //     exercise: the current exercise is the one being worked (Voltra, a row
 //     just touched) or else the first with sets still to do, and the deck's
-//     first page follows its moment: before a set, resting, or done;
+//     first page follows its moment: before a set, resting, or done; once
+//     the session is complete it shows the session and asks for its RPE;
 //   - wake/sleep and self-reload on deploy, from /api/wall/stream.
 (function () {
   'use strict';
@@ -361,10 +363,14 @@
   });
 
   // ─── Rest timer ───────────────────────────────────────────────────────
+  // Idle: a slim bar. Running: a big countdown, with the next set. Over: a
+  // solid green "Go" with the next set, counting the overtime up until the
+  // next set is logged or OK is tapped, so the end of a rest reads from
+  // across the room. Kept in sessionStorage, so a reload doesn't lose it.
   var REST_DEFAULT = 120, REST_MIN = 15, REST_MAX = 600;
   var rest = {
     root: $('gymRest'), label: $('gymRestLabel'), time: $('gymRestTime'), toggle: $('gymRestToggle'),
-    state: 'idle', duration: REST_DEFAULT, endAt: 0, name: '', timer: null, doneTimer: null,
+    state: 'idle', duration: REST_DEFAULT, endAt: 0, name: '', timer: null,
   };
   // The last rest length chosen for an exercise is remembered on this device.
   function restPref(name) {
@@ -378,44 +384,69 @@
     if (!name) return;
     try { localStorage.setItem('pumpGymRest:' + name, String(secs)); } catch (_) {}
   }
+  function saveRest() {
+    try {
+      sessionStorage.setItem('pumpGymRestNow', JSON.stringify({ state: rest.state, endAt: rest.endAt, name: rest.name, duration: rest.duration }));
+    } catch (_) {}
+  }
   function fmtClock(secs) {
     secs = Math.max(0, Math.ceil(secs));
     return Math.floor(secs / 60) + ':' + String(secs % 60).padStart(2, '0');
   }
+  function setStr(w, r) { return w > 0 ? fmtNum(w) + ' × ' + r : r + ' reps'; }
+  // The numbers first: a long exercise name is what gets cut off.
+  function nextText(n) {
+    if (!n) return '';
+    return setStr(n.w, n.r) + ' · ' + (n.other ? n.name : 'set ' + n.setNo + (n.total ? ' of ' + n.total : ''));
+  }
   function renderRest() {
     rest.root.dataset.state = rest.state;
-    var left = rest.state === 'running' ? (rest.endAt - Date.now()) / 1000 : rest.state === 'done' ? 0 : rest.duration;
-    rest.time.textContent = fmtClock(left);
-    rest.label.textContent = rest.state === 'done' ? 'Rest over' : rest.name ? 'Rest · ' + rest.name : 'Rest';
+    var now = Date.now(), name = rest.name || (current && current.name) || '';
+    var n = rest.state !== 'idle' && name ? upNext(name) : null;
+    if (rest.state === 'running') {
+      rest.time.textContent = fmtClock((rest.endAt - now) / 1000);
+      rest.label.textContent = n ? 'Rest · next ' + nextText(n) : 'Rest' + (name ? ' · ' + name : '');
+    } else if (rest.state === 'done') {
+      rest.time.textContent = '+' + fmtClock((now - rest.endAt) / 1000);
+      rest.label.textContent = 'Go' + (n ? ' · ' + nextText(n) : '');
+    } else {
+      rest.time.textContent = fmtClock(rest.duration);
+      rest.label.textContent = 'Rest';
+    }
     rest.toggle.textContent = rest.state === 'running' ? 'Skip' : rest.state === 'done' ? 'OK' : 'Start';
   }
   function restTick() {
-    if (rest.state !== 'running') return;
-    if (Date.now() >= rest.endAt) {
-      clearInterval(rest.timer);
-      rest.state = 'done';
+    var now = Date.now();
+    if (rest.state === 'running' && now >= rest.endAt) {
       beep(3);
+      // After the session's last set there's nothing to go to.
+      if (sessionComplete()) { stopRest(); return; }
+      rest.state = 'done';
+      saveRest();
       scheduleRefresh();
-      clearTimeout(rest.doneTimer);
-      rest.doneTimer = setTimeout(function () { if (rest.state === 'done') { rest.state = 'idle'; renderRest(); } }, 20000);
     }
+    // Ten minutes over and nothing logged: the rest is long finished.
+    if (rest.state === 'done' && now - rest.endAt > REST_MAX * 1000) { stopRest(); return; }
     renderRest();
   }
-  function startRest(name) {
-    clearTimeout(rest.doneTimer);
+  function runRest() {
     clearInterval(rest.timer);
+    rest.timer = setInterval(restTick, 250);
+  }
+  function startRest(name) {
     rest.name = name || rest.name;
     rest.duration = restPref(rest.name);
     rest.endAt = Date.now() + rest.duration * 1000;
     rest.state = 'running';
-    rest.timer = setInterval(restTick, 250);
+    runRest();
+    saveRest();
     renderRest();
     scheduleRefresh();
   }
   function stopRest() {
     clearInterval(rest.timer);
-    clearTimeout(rest.doneTimer);
     rest.state = 'idle';
+    saveRest();
     renderRest();
     scheduleRefresh();
   }
@@ -431,9 +462,10 @@
         rest.duration = Math.min(REST_MAX, Math.max(REST_MIN, rest.duration + d));
       } else {
         rest.duration = Math.min(REST_MAX, Math.max(REST_MIN, rest.duration + d));
-        if (rest.state === 'done') rest.state = 'idle';
+        if (rest.state === 'done') { clearInterval(rest.timer); rest.state = 'idle'; }
       }
       saveRestPref(rest.name || current.name, rest.duration);
+      saveRest();
       renderRest();
     });
   });
@@ -457,7 +489,17 @@
     }
     lastVoltraSeq = vs.CompletedSeq || 0;
   }, 1000);
-  rest.duration = REST_DEFAULT;
+  // A rest still going (or just over) when the page reloaded carries on.
+  try {
+    var saved = JSON.parse(sessionStorage.getItem('pumpGymRestNow') || 'null');
+    if (saved && (saved.state === 'running' || saved.state === 'done') && Date.now() - saved.endAt < REST_MAX * 1000) {
+      rest.name = saved.name || '';
+      rest.duration = saved.duration || REST_DEFAULT;
+      rest.endAt = saved.endAt;
+      rest.state = Date.now() >= saved.endAt ? 'done' : 'running';
+      runRest();
+    }
+  } catch (_) {}
   renderRest();
 
   // ─── Current exercise ─────────────────────────────────────────────────
@@ -469,10 +511,22 @@
   // redraws rows on every save and day sync, which would orphan an element.
   var current = { name: '', touchedName: '', touchedAt: 0, pickedName: '', pickedAt: 0 };
 
-  log.addEventListener('pointerdown', function (e) {
-    var row = e.target.closest && e.target.closest('.workout-entry');
+  // A tap on a row (not a drag to scroll the log) makes it current, as does
+  // moving into one of its fields.
+  function touchRow(row) {
     if (row) { current.touchedName = rowName(row); current.touchedAt = Date.now(); scheduleRefresh(); }
+  }
+  var tapAt = null;
+  log.addEventListener('pointerdown', function (e) { tapAt = { x: e.clientX, y: e.clientY }; }, true);
+  log.addEventListener('pointerup', function (e) {
+    var t = tapAt;
+    tapAt = null;
+    if (!t || Math.abs(e.clientX - t.x) > 10 || Math.abs(e.clientY - t.y) > 10) return;
+    touchRow(e.target.closest && e.target.closest('.workout-entry'));
   }, true);
+  log.addEventListener('focusin', function (e) {
+    if (e.target.matches && e.target.matches(NUM_FIELDS)) touchRow(e.target.closest('.workout-entry'));
+  });
   var picker = $('exercisePicker');
   if (picker) picker.addEventListener('click', function (e) {
     var item = e.target.closest && e.target.closest('.exercise-item');
@@ -508,6 +562,23 @@
     }
     return '';
   }
+  // upNext: the next set to do, {name, other, setNo, total, w, r}: the
+  // exercise's next unlogged row or planned set, else the first set of the
+  // next unfinished planned exercise (other). null when nothing is planned.
+  function upNext(name) {
+    var rows = rowsFor(name), it = planItemFor(name), logged = rows.filter(isLogged).length;
+    var total = Math.max(rows.length, (it && it.TargetSets) || 0);
+    for (var i = 0; i < rows.length; i++) {
+      if (!isLogged(rows[i])) { var t = rowSet(rows[i]); return { name: name, setNo: i + 1, total: total, w: t.w, r: t.r }; }
+    }
+    if (it && it.TargetSets > logged) return { name: name, setNo: logged + 1, total: total, w: Number(it.TargetWeight) || 0, r: it.TargetRepsLow || 0 };
+    var nx = viewedDate() === localDateStr(new Date()) ? firstUnfinishedPlanned() : '';
+    if (!nx || nx === name) return null;
+    var nrows = rowsFor(nx), nit = planItemFor(nx), pend = nrows.filter(function (r) { return !isLogged(r); });
+    var s0 = pend.length ? rowSet(pend[0]) : { w: Number(nit && nit.TargetWeight) || 0, r: (nit && nit.TargetRepsLow) || 0 };
+    return { name: nx, other: true, setNo: 1, total: Math.max(nrows.length, (nit && nit.TargetSets) || 0), w: s0.w, r: s0.r };
+  }
+
   function activeName() {
     var vs = (typeof _voltraState === 'object' && _voltraState) || null;
     if (vs && vs.ArmedSetID) {
@@ -544,9 +615,10 @@
   // ─── Progress deck ────────────────────────────────────────────────────
   // The first page is the current exercise's moment, four charts picked for
   // it; the other pages are a swipe away. Numbers are gym-charts.js's.
+  // Resting is one page: the next set, large, over today against the record.
   var MOMENTS = {
     before: { label: 'Before set', charts: [18, 16, 17, 1] },
-    rest: { label: 'Resting', charts: [22, 3, 12, 9] },
+    rest: { label: 'Resting', layout: 'hero', charts: ['next', 22] },
     done: { label: 'Done', charts: [19, 21, 18, 23] },
   };
   var PAGES = [
@@ -567,7 +639,7 @@
   // momentOf: 'rest' while the timer runs, 'before' while planned sets are
   // still to log, else 'done' (or 'before' when nothing is logged yet).
   function momentOf(name, rows) {
-    if (rest.state === 'running') return 'rest';
+    if (rest.state !== 'idle') return 'rest';
     var logged = rows.filter(isLogged).length;
     var it = planItemFor(name);
     if (rows.length > logged || (it && it.TargetSets > logged)) return 'before';
@@ -591,6 +663,16 @@
       .then(function (j) { deck.cache[k] = { data: j }; })
       .catch(function () { deck.cache[k] = { failed: true, at: Date.now() }; })
       .then(scheduleRefresh);
+  }
+
+  // lastSetOf: the same set last session, {w, r, date}, for the next-set
+  // card. Another exercise's history is fetched for next time if not cached.
+  function lastSetOf(n, date) {
+    var got = deck.cache[n.name + '|' + date];
+    if (!got) { fetchContext(n.name, date); return null; }
+    var ss = (got.data && got.data.Sessions) || [], last = ss[ss.length - 1];
+    var t = last && last.Sets && last.Sets[n.setNo - 1];
+    return t ? { w: Number(t.Weight) || 0, r: Number(t.Reps) || 0, date: last.Date } : null;
   }
 
   function destroyCharts() {
@@ -647,16 +729,17 @@
 
     var rows = rowsFor(name), moment = momentOf(name, rows);
     var logged = rows.filter(isLogged);
-    // Before a set the day's planned rows count too (the plan is what to
-    // beat); once resting or done, only what was logged.
-    var useRows = moment === 'before' ? rows : logged;
-    var sets = useRows.map(rowSet).filter(function (t) { return t.r > 0 || t.w > 0; });
+    // The day's rows in order; those not logged yet are drawn as the plan.
+    var day = rows.map(function (r) { var t = rowSet(r); t.plan = !isLogged(r); return t; });
     // A planned exercise not in the log yet: its prescription is the plan.
     var it = planItemFor(name);
     if (!rows.length && it && it.TargetSets > 0 && it.TargetRepsLow > 0) {
-      for (var i = 0; i < it.TargetSets; i++) sets.push({ w: Number(it.TargetWeight) || 0, r: it.TargetRepsLow });
+      for (var i = 0; i < it.TargetSets; i++) day.push({ w: Number(it.TargetWeight) || 0, r: it.TargetRepsLow, plan: true });
     }
-    var key = k + '|' + moment + '|' + JSON.stringify(sets) + '|' + rows.length + '|' + logged.length;
+    var plan = it && it.TargetSets > 0 ? { sets: it.TargetSets, w: Number(it.TargetWeight) || 0, r: it.TargetRepsLow || 0 } : null;
+    var next = moment === 'rest' ? upNext(name) : null;
+    if (next) next.last = lastSetOf(next, date);
+    var key = k + '|' + moment + '|' + JSON.stringify(day) + '|' + JSON.stringify(next) + '|' + logged.length;
     if (key === deck.key) return;
     var sameEx = deck.exKey === k, sameMoment = sameEx && deck.moment === moment;
     deck.key = key;
@@ -664,18 +747,26 @@
     deck.moment = moment;
 
     var ex = got.data.Exercise || { Name: name };
-    deck.D = window.GymCharts.shape(ex, got.data.Sessions || [], date, sets, moment === 'before' && !logged.length);
+    deck.D = window.GymCharts.shape(ex, got.data.Sessions || [], date, day, plan);
+    deck.D.next = next;
     window.GymCharts.theme();
     var color = ex.Color || exColor(name);
     if (color) deck.root.style.setProperty('--deck-color', color); else deck.root.style.removeProperty('--deck-color');
     deck.name.textContent = name;
-    deck.momentText = setProgress(name, rows, moment);
-    deck.pages = deck.D.weighted
-      ? [{ name: deck.momentText, charts: MOMENTS[moment].charts }].concat(PAGES)
-      : [{ name: deck.momentText, charts: REPS_PAGE.charts }];
+    deck.momentText = setProgress(name, rows, moment) + (moment === 'done' && deck.D.planMet ? ' · plan met' : '');
+    // An exercise with no earlier session has nothing to compare with: one
+    // first-time page (under the next set while resting).
+    var first = !deck.D.past.length, page0;
+    if (moment === 'rest') page0 = { layout: 'hero', charts: ['next', first ? 'first' : deck.D.weighted ? 22 : 18] };
+    else if (first) page0 = { layout: 'single', charts: ['first'] };
+    else page0 = { charts: deck.D.weighted ? MOMENTS[moment].charts : REPS_PAGE.charts };
+    page0.name = deck.momentText;
+    deck.pages = [page0].concat(deck.D.weighted && !first ? PAGES : []);
 
     destroyCharts();
-    deck.track.innerHTML = deck.pages.map(function () { return '<div class="gym-deck-page"></div>'; }).join('');
+    deck.track.innerHTML = deck.pages.map(function (p) {
+      return '<div class="gym-deck-page' + (p.layout ? ' is-' + p.layout : '') + '"></div>';
+    }).join('');
     deck.dots.innerHTML = deck.pages.length < 2 ? '' : deck.pages.map(function (p, i) {
       return '<button type="button" class="gym-deck-dot-btn" data-page="' + i + '">' + escapeHtml(i === 0 ? 'Now' : p.name) + '</button>';
     }).join('');
@@ -742,6 +833,8 @@
   // The phone's empty-day hint points "below" to its picker; here it's the rail.
   var emptyShort = $('emptyPlanShort');
   if (emptyShort) emptyShort.textContent = 'You can also pick exercises: tap Exercises at the left.';
+  var emptyFree = $('emptyFreeHint');
+  if (emptyFree) emptyFree.textContent = 'Pick an exercise: tap Exercises at the left, or start a routine.';
   if (drawer.root && drawer.rail) {
     drawer.rail.addEventListener('click', function () { setDrawer(!document.body.classList.contains('gym-drawer-open')); });
     drawer.scrim.addEventListener('click', function () { setDrawer(false); });
@@ -763,6 +856,119 @@
     setDrawer(!log.querySelector('.workout-entry'));
   }
 
+  // ─── Session complete ─────────────────────────────────────────────────
+  // Once every planned set is logged (or the day is marked complete), the
+  // panel shows the session: each exercise against last time, records, and
+  // the session RPE, which the coach's progression reads. A tap on a row
+  // goes back to that exercise's charts for a while.
+  var summary = { at: 0, date: '', rpe: null, saving: false, error: false };
+  function sessionComplete() {
+    var day = localDateStr(new Date());
+    if (viewedDate() !== day || !log.querySelector('.workout-entry')) return false;
+    if (log.querySelector('.workout-entry.entry-uncommitted')) return false;
+    if (typeof completionForDate === 'function' && completionForDate(day)) return true;
+    var s = plannedSession(), items = (s && s.Items) || [];
+    return items.length > 0 && items.every(function (it) {
+      return rowsFor(it.ExerciseName).filter(isLogged).length >= Math.max(1, it.TargetSets || 0);
+    });
+  }
+  function loadRating(date) {
+    fetch('/api/session-feedback?since=' + encodeURIComponent(date))
+      .then(function (r) { return r.ok ? r.json() : []; })
+      .then(function (j) {
+        var rated = (Array.isArray(j) ? j : []).filter(function (f) { return f.Date === date && f.RPE != null; });
+        if (rated.length && summary.rpe == null) { summary.rpe = rated[rated.length - 1].RPE; scheduleRefresh(); }
+      })
+      .catch(function () {});
+  }
+  function dayNames() {
+    var seen = {}, out = [];
+    log.querySelectorAll('.workout-entry:not(.entry-uncommitted)').forEach(function (r) {
+      var n = rowName(r);
+      if (n && !seen[n]) { seen[n] = true; out.push(n); }
+    });
+    return out;
+  }
+  function renderSummary() {
+    var date = viewedDate(), names = dayNames(), G = window.GymCharts;
+    var parts = names.map(function (n) {
+      fetchContext(n, date);
+      var sets = rowsFor(n).filter(isLogged).map(rowSet), got = deck.cache[n + '|' + date], it = planItemFor(n);
+      var plan = it && it.TargetSets > 0 ? { sets: it.TargetSets, w: Number(it.TargetWeight) || 0, r: it.TargetRepsLow || 0 } : null;
+      var D = got && got.data ? G.shape(got.data.Exercise || { Name: n }, got.data.Sessions || [], date, sets, plan) : null;
+      return { name: n, sets: sets, D: D };
+    });
+    var key = 'summary|' + date + '|' + JSON.stringify(parts.map(function (p) { return [p.name, p.sets, !!p.D]; })) +
+      '|' + summary.rpe + '|' + summary.saving + '|' + summary.error;
+    if (key === deck.key) return;
+    destroyCharts();
+    deck.key = key;
+    deck.exKey = '';
+    deck.moment = 'summary';
+    deck.pages = [];
+    deck.root.style.removeProperty('--deck-color');
+    deck.name.textContent = 'Session complete';
+    var s = plannedSession();
+    deck.what.textContent = (s && s.Label) || '';
+    var list = parts.map(function (p) {
+      var top = p.sets.reduce(function (m, t) { return t.w > m.w || (t.w === m.w && t.r > m.r) ? t : m; }, { w: 0, r: 0 });
+      var D = p.D, how = '';
+      if (D && !D.last) how = '<span class="gym-sum-first">First time</span>';
+      else if (D && D.weighted && D.last && D.last.e1) {
+        how = G.delta((D.today.e1 - D.last.e1) / D.last.e1 * 100, D) +
+          (D.today.e1 > D.bestPast.e1 ? ' <span class="gym-record">Record</span>' : '');
+      }
+      if (D && D.planMet) how += ' <span class="gym-sum-plan">Plan met</span>';
+      var c = exColor(p.name);
+      return '<li class="gym-sum-row"><span class="gym-sum-dot"' + (c ? ' style="background:' + escapeHtml(c) + '"' : '') + '></span>' +
+        '<span class="gym-sum-name">' + escapeHtml(p.name) + '</span>' +
+        '<span class="gym-sum-sets">' + p.sets.length + (p.sets.length === 1 ? ' set' : ' sets') + ' · top ' + escapeHtml(setStr(top.w, top.r)) + '</span>' +
+        '<span class="gym-sum-how">' + how + '</span></li>';
+    }).join('');
+    var btns = '';
+    for (var v = 6; v <= 10; v += 0.5) {
+      btns += '<button type="button" class="gym-rpe-btn' + (summary.rpe === v ? ' is-on' : '') + '" data-rpe="' + v + '"' +
+        (summary.saving ? ' disabled' : '') + ' aria-pressed="' + (summary.rpe === v) + '">' + v + '</button>';
+    }
+    var said = summary.saving ? 'Saving…'
+      : summary.error ? 'Couldn\'t save that. Tap a number again.'
+      : summary.rpe != null ? 'Saved: RPE ' + summary.rpe + '. Tap another number to change it.'
+      : '6 easy · 8 two reps left in the tank · 10 nothing left';
+    deck.track.style.transform = '';
+    deck.track.innerHTML = '<div class="gym-deck-page is-summary"><ul class="gym-sum">' + list + '</ul>' +
+      '<div class="gym-rpe" role="group" aria-labelledby="gymRpeQ"><div class="gym-rpe-q" id="gymRpeQ">How hard was the session?</div>' +
+      '<div class="gym-rpe-btns">' + btns + '</div><div class="gym-rpe-said" aria-live="polite">' + said + '</div></div></div>';
+    deck.dots.innerHTML = '';
+  }
+  if (deck.root) deck.track.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-rpe]');
+    if (!b || summary.saving) return;
+    var v = Number(b.dataset.rpe), date = viewedDate(), prev = summary.rpe;
+    summary.rpe = v;
+    summary.saving = true;
+    summary.error = false;
+    scheduleRefresh();
+    // The phone's Rate session form posts here too (session_feedback, keyed
+    // by date; the latest rating for a date wins).
+    fetch('/feedback/', { method: 'POST', body: new URLSearchParams({ rpe: String(v), rpe_date: date }), redirect: 'manual' })
+      .then(function (r) { if (r.type !== 'opaqueredirect' && !r.ok) throw new Error('HTTP ' + r.status); })
+      .catch(function () { summary.rpe = prev; summary.error = true; })
+      .then(function () { summary.saving = false; scheduleRefresh(); });
+  });
+  // showSummary: the session is complete and no row has been tapped since.
+  function showSummary() {
+    if (!sessionComplete()) { summary.at = 0; return false; }
+    var day = viewedDate();
+    if (!summary.at || summary.date !== day) {
+      summary.at = Date.now();
+      if (summary.date !== day) { summary.date = day; summary.rpe = null; loadRating(day); }
+      // Opened for this, once; closing it again sticks.
+      if (!document.body.classList.contains('gym-charts-open')) setCharts(true, false);
+    }
+    var tapped = Math.max(current.touchedAt, current.pickedAt);
+    return !(tapped > summary.at && Date.now() - tapped < TOUCH_TTL);
+  }
+
   function renderNow() {
     var name = activeName();
     current.name = name;
@@ -771,6 +977,10 @@
     var grp = rows.length && rows[0].closest('.workout-entry-group');
     if (grp) grp.classList.add('gym-active');
     autoDrawer();
+    if (deck.root && showSummary()) {
+      if (document.body.classList.contains('gym-charts-open')) renderSummary();
+      return;
+    }
     renderDeck(name);
   }
 
@@ -808,7 +1018,17 @@
     if (viewedDate() !== localDateStr(new Date()) && typeof goToToday === 'function') goToToday();
   }
   keepOpen('/api/wall/stream', function (es) {
-    attachWallEvents(es, { buildSHA: window._gymBuildSHA, onWake: wake, onSleep: sleep, tag: 'gym' });
+    attachWallEvents(es, {
+      buildSHA: window._gymBuildSHA, onWake: wake, onSleep: sleep, tag: 'gym',
+      // A deploy waits for a quiet moment: no rest running, no number being
+      // entered, nothing unsaved.
+      canReload: function () {
+        if (rest.state !== 'idle' || kp.input) return false;
+        var rows = log.querySelectorAll('.workout-entry');
+        for (var i = 0; i < rows.length; i++) if (rows[i].dataset.dirty === 'true' || rows[i]._saveInFlight) return false;
+        return true;
+      },
+    });
   });
   $('gymSleep').addEventListener('click', function () {
     wake();

@@ -955,23 +955,52 @@ function updateLastTrend(entry) {
     var el = entry.querySelector('.entry-last');
     if (!el || !el._prior) return;
     var dir = lastSetTrend(entry, el._prior);
-    el.classList.toggle('is-up', dir === 'up');
+    var plan = !!planTargetOf(entry);
+    el.classList.toggle('is-up', dir === 'up' || dir === 'met');
     el.classList.toggle('is-down', dir === 'down');
-    el.querySelector('.entry-last-arrow').textContent = dir === 'up' ? '▲ ' : dir === 'down' ? '▼ ' : '';
-    el.querySelector('.entry-last-said').textContent = dir === 'up' ? ', beaten' : dir === 'down' ? ', not matched' : '';
+    el.querySelector('.entry-last-arrow').textContent = dir === 'up' ? '▲ ' : dir === 'down' ? '▼ ' : dir === 'met' ? '✓ ' : '';
+    el.querySelector('.entry-last-said').textContent = dir === 'up' ? (plan ? ', plan met and beaten' : ', beaten')
+        : dir === 'down' ? (plan ? ', below plan' : ', not matched') : dir === 'met' ? ', plan met' : '';
 }
 
 // lastSetTrend compares a logged row with the same set last session by
 // estimated 1RM (Epley, as on Stats), so trading weight for reps is judged
 // fairly: 'up', 'down', or '' when equal, not yet logged, or bodyweight.
+// A row with a plan target is judged against the plan first: below it is
+// 'down'; meeting it is 'up' if it also beat last time, else 'met' (so a
+// planned back-off isn't shown as a failure).
 function lastSetTrend(entry, prev) {
     if (entry.classList.contains('entry-uncommitted') || entry.dataset.bodyweight === 'true') return '';
-    if (prev.AddedWeight != null) return '';
     var w = entry.querySelector('input[name="weight"]'), r = entry.querySelector('input[name="reps"]');
+    var wv = Number(w && w.value), rv = Number(r && r.value);
+    var plan = planTargetOf(entry);
+    if (plan && (plan.w || plan.r)) {
+        if ((plan.w && wv < plan.w) || (plan.r && rv < plan.r)) return 'down';
+    }
     var e1 = function (wt, rp) { wt = Number(wt); rp = Number(rp); return wt > 0 && rp > 0 ? wt * (1 + rp / 30) : 0; };
-    var now = e1(w && w.value, r && r.value), then = e1(prev.Weight, prev.Reps);
-    if (!now || !then) return '';
-    return now > then + 0.01 ? 'up' : now < then - 0.01 ? 'down' : '';
+    var now = e1(wv, rv), then = prev.AddedWeight != null ? 0 : e1(prev.Weight, prev.Reps);
+    var dir = now && then ? (now > then + 0.01 ? 'up' : now < then - 0.01 ? 'down' : '') : '';
+    if (plan && (plan.w || plan.r)) return dir === 'up' ? 'up' : 'met';
+    return dir;
+}
+
+// planTargetOf is a row's plan target as {w, r} (r the bottom of the rep
+// range), or null: from the target line a planned row carries ("Target 135 lb
+// · 8–10 reps · RIR 2"), or, for a logged row redrawn from the server on
+// today's page, from the day's planned session.
+function planTargetOf(entry) {
+    var t = entry.dataset.target || '';
+    if (t) {
+        var mw = /Target ([\d.]+) lb/.exec(t), mr = /(\d+)(?:–\d+)? reps/.exec(t);
+        return { w: mw ? Number(mw[1]) : 0, r: mr ? Number(mr[1]) : 0 };
+    }
+    var q = window._queue;
+    if (!q || today !== localDateStr(new Date())) return null;
+    var s = (typeof queueSessionById === 'function' && queueSessionById(window._activeSessionID)) || q.Current;
+    var name = (entry.querySelector('input[name="name"]') || {}).value;
+    var it = ((s && s.Items) || []).find(function(i) { return i.ExerciseName === name; });
+    if (!it || !(Number(it.TargetWeight) > 0 || it.TargetRepsLow > 0)) return null;
+    return { w: Number(it.TargetWeight) || 0, r: it.TargetRepsLow || 0 };
 }
 
 // exerciseByName returns the exercise metadata object (from window._allExs)

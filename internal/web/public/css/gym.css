@@ -236,7 +236,8 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   padding: 16px 20px;
 }
 
-/* Rest timer: a slim bar when idle, the biggest thing on screen when running. */
+/* Rest timer: a slim bar when idle, the biggest thing on screen when running,
+   and solid green "Go" (counting the overtime) once the rest is over. */
 .gym-rest { display: flex; align-items: center; gap: 16px; }
 .gym-rest-main { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 14px; }
 .gym-rest-label { font-size: 0.85rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--bs-secondary-color); }
@@ -249,16 +250,25 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 }
 .gym-rest-actions { display: flex; gap: 8px; }
 .gym-rest { flex-shrink: 0; }
-.gym-rest[data-state="running"] .gym-rest-main { flex-direction: column; gap: 2px; }
-.gym-rest[data-state="running"] .gym-rest-time { font-size: 4.5rem; }
+.gym-rest-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.gym-rest:not([data-state="idle"]) .gym-rest-main { flex-direction: column; gap: 2px; }
+.gym-rest:not([data-state="idle"]) .gym-rest-label { font-size: 1.15rem; letter-spacing: 0.03em; }
+.gym-rest:not([data-state="idle"]) .gym-rest-time { font-size: 4.5rem; }
 .gym-rest[data-state="running"] { border-color: var(--pump-fill); }
-.gym-rest[data-state="done"] { border-color: var(--pump-ok-ink); }
-.gym-rest[data-state="done"] .gym-rest-time { color: var(--pump-ok-ink); }
+.gym-rest[data-state="done"] {
+  background: var(--pump-ok-fill);
+  border-color: var(--pump-ok-fill);
+  color: var(--pump-ok-on);
+}
+.gym-rest[data-state="done"] .gym-rest-label { color: var(--pump-ok-on); font-size: 1.6rem; font-weight: 800; text-transform: none; letter-spacing: 0; }
+.gym-rest[data-state="done"] .gym-rest-time { color: var(--pump-ok-on); }
+.gym-rest[data-state="done"] .gym-btn { background: transparent; border-color: currentColor; color: var(--pump-ok-on); }
+.gym-rest[data-state="done"] .gym-btn-primary { background: var(--pump-ok-on); border-color: var(--pump-ok-on); color: var(--pump-ok-fill-deep); }
 @media (prefers-reduced-motion: no-preference) {
-  .gym-rest[data-state="done"] { animation: gym-rest-done 1s ease-in-out 3; }
+  .gym-rest[data-state="done"] { animation: gym-rest-done 0.9s var(--ease-tactile) 1; }
 }
 @keyframes gym-rest-done {
-  50% { background: color-mix(in srgb, var(--pump-ok-fill) 22%, var(--bs-body-bg)); }
+  from { transform: scale(1.025); }
 }
 
 .gym-btn {
@@ -301,6 +311,9 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   grid-template-rows: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
+/* One card over another: the next set while resting. */
+.gym-deck-page.is-hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 11fr) minmax(0, 9fr); }
+.gym-deck-page.is-single { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .gym-deck-msg { display: flex; align-items: center; justify-content: center; color: var(--bs-secondary-color); font-size: 1.15rem; text-align: center; }
 .gym-deck-dots { display: flex; justify-content: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .gym-deck-dots:empty { display: none; }
@@ -334,6 +347,53 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .gym-delta.is-down { color: var(--pump-danger-ink); }
 .gym-delta.is-flat { color: var(--bs-secondary-color); }
 .gym-record { display: inline-block; padding: 2px 8px; border-radius: 6px; background: #f5c542; color: #000; font-weight: 800; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; }
+
+/* Next set (resting) and first-time cards. */
+.gym-next, .gym-first { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 4px 12px; }
+.gym-next-k { font-size: 1.6rem; font-weight: 800; color: var(--bs-emphasis-color); line-height: 1.2; }
+.gym-next-v { font-size: 7rem; font-weight: 800; line-height: 0.95; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--deck-color, var(--bs-emphasis-color)); }
+.gym-next-v small { font-size: 2rem; font-weight: 700; color: var(--bs-secondary-color); margin: 0 0.2em 0 0.12em; letter-spacing: 0; }
+.gym-next-sub { font-size: 1.35rem; font-weight: 700; color: var(--bs-secondary-color); }
+.gym-first-sets { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.gym-first-set { padding: 8px 16px; border-radius: var(--r-control); background: var(--deck-color, var(--pump-fill)); color: #fff; font-size: 1.5rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.gym-first-set.is-plan { background: transparent; color: var(--bs-emphasis-color); box-shadow: inset 0 0 0 2px var(--deck-color, var(--pump-fill)); }
+
+/* Session complete: each exercise, then the session RPE. */
+.gym-deck-page.is-summary { display: flex; flex-direction: column; gap: 16px; }
+.gym-sum { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.gym-sum-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto minmax(150px, auto);
+  align-items: center;
+  column-gap: 14px;
+  padding: 12px 16px;
+  border-radius: var(--r-card);
+  background: var(--bs-tertiary-bg);
+  font-size: 1.2rem;
+}
+.gym-sum-dot { width: 14px; height: 14px; border-radius: 50%; background: var(--pump-ink); }
+.gym-sum-name { font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gym-sum-sets { color: var(--bs-secondary-color); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gym-sum-how { font-weight: 800; text-align: right; white-space: nowrap; }
+.gym-sum-first, .gym-sum-plan { color: var(--bs-secondary-color); font-size: 1rem; }
+.gym-sum-plan { color: var(--pump-ok-ink); }
+.gym-rpe { flex-shrink: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--r-card); border: 1px solid var(--bs-border-color); }
+.gym-rpe-q { font-size: 1.5rem; font-weight: 800; }
+.gym-rpe-btns { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 8px; }
+.gym-rpe-btn {
+  min-height: 72px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--r-control);
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-emphasis-color);
+  font-size: 1.5rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.gym-rpe-btn:active { transform: translateY(1px); background: var(--bs-secondary-bg); }
+.gym-rpe-btn.is-on { background: var(--pump-fill); border-color: var(--pump-fill); color: #fff; }
+.gym-rpe-btn:disabled { opacity: 0.6; }
+.gym-rpe-said { font-size: 1.05rem; font-weight: 700; color: var(--bs-secondary-color); }
 
 /* #9: each session's sets as bars, reps on top. */
 .gym-strips { flex: 1; min-height: 0; display: flex; gap: 6px; padding-top: 18px; }
