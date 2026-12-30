@@ -16,3 +16,6 @@ exercise_data/
 # Python bytecode (the repo root had no rule; cv/ and voltra/ have their own)
 __pycache__/
 *.pyc
+
+# Wake-word training outputs (pump.tflite/.onnx + eval) are build artifacts
+tools/wakeword/out/

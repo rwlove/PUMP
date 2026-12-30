@@ -1,0 +1,79 @@
+# openWakeWord training config for the "pump" wake word (PUMP gym kiosk).
+# Schema: openwakeword/train.py @ the commit pinned in the Containerfile
+# (examples/custom_model.yml). Paths are container paths; run.sh mounts the host
+# cache at /data and the scratch/output dir at /work.
+#
+# "pump" is ONE syllable / four phonemes (P AH M P). Very little acoustic
+# evidence per detection, so false accepts are the main risk. The knobs below
+# lean hard toward precision: more adversarial clips per batch, a much higher
+# negative weight ceiling, and a hand-picked list of confusable words.
+
+model_name: "pump"
+target_phrase:
+  - "pump"
+
+# Hand-picked confusables, on top of the phoneme-overlap negatives train.py
+# generates itself. Expanded `custom_negative_repeat` times by prepare_config.py
+# (see there for why). 17 phrases x 60 = 1020 clips, ~4% of the 25k negatives.
+custom_negative_phrases:
+  - "bump"
+  - "jump"
+  - "dump"
+  - "thump"
+  - "plump"
+  - "pumped"
+  - "pumpkin"
+  - "pomp"
+  - "pub"
+  - "pup"
+  - "bum"
+  - "pop"
+  - "up"
+  - "pump it up"
+  - "pumping"
+  - "lump"
+  - "stump"
+custom_negative_repeat: 60
+
+n_samples: 25000          # positives AND adversarial negatives for training
+n_samples_val: 2500       # same, for validation / early stopping
+tts_batch_size: 50
+augmentation_batch_size: 16
+augmentation_rounds: 1
+
+piper_sample_generator_path: "/opt/piper-sample-generator"
+output_dir: "/data/train"
+
+rir_paths:
+  - "/data/mit_rirs"
+
+# Gym-relevant: music (FMA) + general environmental noise (AudioSet).
+background_paths:
+  - "/data/audioset_16k"
+  - "/data/fma_16k"
+background_paths_duplication_rate:
+  - 1
+  - 1
+
+# ~11.3 h of speech/noise/music; the false-accepts-per-hour numbers come from this.
+false_positive_validation_data_path: "/data/validation_set_features.npy"
+
+feature_data_files:
+  "ACAV100M_sample": "/data/openwakeword_features_ACAV100M_2000_hrs_16bit.npy"
+
+# Per-batch mix. Upstream default is 1024 / 50 / 50. Adversarial negatives are
+# tripled and positives doubled so the confusable words stay visible against
+# 2000 h of generic negatives.
+batch_n_per_class:
+  "ACAV100M_sample": 1024
+  "adversarial_negative": 150
+  "positive": 100
+
+model_type: "dnn"
+layer_size: 32
+
+steps: 50000
+# Upstream default 1500. train.py doubles this again after sequence 1 and 2 if
+# the false-positive target is still missed, so the ceiling can reach 12000.
+max_negative_weight: 3000
+target_false_positives_per_hour: 0.2
