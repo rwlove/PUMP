@@ -719,6 +719,9 @@
     document.body.classList.toggle('gym-drawer-open', open);
     if (drawer.rail) drawer.rail.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
+  // The phone's empty-day hint points "below" to its picker; here it's the rail.
+  var emptyShort = $('emptyPlanShort');
+  if (emptyShort) emptyShort.textContent = 'You can also pick exercises: tap Exercises at the left.';
   if (drawer.root && drawer.rail) {
     drawer.rail.addEventListener('click', function () { setDrawer(!document.body.classList.contains('gym-drawer-open')); });
     drawer.scrim.addEventListener('click', function () { setDrawer(false); });
