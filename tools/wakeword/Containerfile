@@ -1,0 +1,89 @@
+# Training image for the custom "pump" openWakeWord model.
+#
+# x86-64, CPU only, Python 3.10. openWakeWord's training path still needs
+# tensorflow-cpu 2.8.1 + onnx_tf 1.10 (ONNX -> TF -> TFLite), speechbrain 0.5.14
+# and piper-phonemize 1.1.0. Those only resolve on x86-64 with Python <= 3.10,
+# which is why this is its own image and not part of the arm64 Spark stack.
+#
+# Build:  podman build -t pump-wakeword-train -f tools/wakeword/Containerfile tools/wakeword
+# Data and outputs live on the host (mounted by run.sh), never in the image.
+
+FROM docker.io/library/python:3.10-slim-bookworm@sha256:db6ee5170ebce0f4d165af242e8e77addc08bd9ffc37e8b1815752cf027aa4f8
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PYTHONUNBUFFERED=1 \
+    HF_HUB_DISABLE_TELEMETRY=1
+
+# build-essential: webrtcvad has no wheel. ffmpeg/libsndfile1: audio decode for
+# the AudioSet/FMA background clips. git/curl: pinned source fetch + downloads.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential git curl ca-certificates ffmpeg libsndfile1 \
+ && rm -rf /var/lib/apt/lists/*
+
+# --- Pinned sources ---------------------------------------------------------
+# openWakeWord: master as of 2026-12-30 (train.py, version 0.6.0).
+ARG OWW_SHA=368c03716d1e92591906a84949bc477f3a834455
+# piper-sample-generator: tag v2.0.0. Newer commits (v3.x) dropped
+# generate_samples.py, which train.py imports by file path. v2.0.0 is also the
+# release that publishes the en_US-libritts_r-medium.pt voice model.
+ARG PSG_SHA=195e3bd967d54589c2137c9de2b22ad526ba6b6f
+
+RUN set -eux; \
+    fetch() { git init -q "$3" && git -C "$3" fetch -q --depth 1 "$1" "$2" && git -C "$3" checkout -q FETCH_HEAD; }; \
+    fetch https://github.com/dscripka/openWakeWord.git          "$OWW_SHA" /opt/openwakeword; \
+    fetch https://github.com/rhasspy/piper-sample-generator.git "$PSG_SHA" /opt/piper-sample-generator; \
+    rm -rf /opt/openwakeword/.git /opt/piper-sample-generator/.git
+
+# piper-sample-generator v2.0.0 calls torch.load(path) with no map_location, so a
+# GPU-saved checkpoint fails on a CPU-only host. Load to CPU and allow the full
+# pickle (torch 2.5.1 defaults weights_only=False; explicit for clarity).
+RUN sed -i 's|torch.load(model_path)|torch.load(model_path, map_location="cpu", weights_only=False)|' \
+      /opt/piper-sample-generator/generate_samples.py \
+ && grep -q 'map_location="cpu"' /opt/piper-sample-generator/generate_samples.py
+
+# --- Python deps ------------------------------------------------------------
+# torch 2.5.1: piper-sample-generator v2.0.0 does torch.load() on a full pickled
+# model; torch >= 2.6 defaults to weights_only=True and refuses it.
+# numpy 1.23.5: tensorflow-cpu 2.8.1 breaks on numpy >= 1.24 (removed aliases).
+RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu \
+      torch==2.5.1+cpu torchaudio==2.5.1+cpu \
+ && pip install numpy==1.23.5
+
+# Order matters: protobuf 3.20.3 is the one version tensorflow 2.8.1, onnx 1.14
+# and the generated oww/onnx_tf code all tolerate.
+RUN pip install \
+      protobuf==3.20.3 \
+      piper-phonemize==1.1.0 webrtcvad==2.0.10 \
+      audiomentations==0.33.0 torch-audiomentations==0.11.0 \
+      speechbrain==0.5.14 acoustics==0.2.6 mutagen==1.47.0 \
+      torchinfo==1.8.0 torchmetrics==1.2.0 pronouncing==0.2.0 \
+      deep-phonemizer==0.0.19 \
+      scipy==1.10.1 scikit-learn==1.3.2 pyyaml==6.0.1 tqdm requests \
+      onnxruntime==1.18.1 ai-edge-litert==1.2.0 \
+      pyarrow==14.0.2 soundfile==0.12.1 remotezip==0.12.3
+
+# ONNX -> TF -> TFLite export chain (what train.py --convert_to_tflite uses).
+RUN pip install \
+      tensorflow-cpu==2.8.1 tensorflow_probability==0.16.0 \
+      onnx==1.14.0 onnx_tf==1.10.0 tensorflow-addons==0.17.1 \
+      keras==2.8.0 tensorboard==2.8.0 "numpy==1.23.5" "protobuf==3.20.3"
+
+# openWakeWord itself: --no-deps, because its own metadata asks for numpy-2-era
+# ai-edge-litert and a TF/protobuf set that contradicts the pins above.
+RUN pip install --no-deps -e /opt/openwakeword
+
+# Feature models (mel-spectrogram + speech embedding) train.py needs at import.
+RUN set -eux; d=/opt/openwakeword/openwakeword/resources/models; mkdir -p "$d"; \
+    for f in embedding_model.onnx embedding_model.tflite melspectrogram.onnx melspectrogram.tflite; do \
+      curl -fsSL -o "$d/$f" "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1/$f"; \
+    done
+
+# Smoke check: every import the three stages and the tflite export need.
+RUN python -c "import torch, torchaudio, speechbrain, audiomentations, torch_audiomentations, acoustics, pronouncing, mutagen, onnx, onnx_tf, tensorflow as tf, openwakeword; from openwakeword.train import Model; from piper_phonemize import phonemize_espeak; import webrtcvad; print('imports ok', torch.__version__, tf.__version__)"
+
+COPY prep_data.py prepare_config.py eval_tflite.py convert_tflite.py /opt/pump-wakeword/
+
+WORKDIR /work

@@ -99,6 +99,13 @@
       enabled: false,
     },
     {
+      description: "The wake-word training image (tools/wakeword) is a one-off recipe pinned to the only stack openWakeWord training resolves on (python 3.10, tensorflow-cpu 2.8.1, onnx_tf 1.10). Nothing builds it in CI, so a bump would break it silently, as #158 did to pump-voltra. Update it by hand when retraining.",
+      matchFileNames: [
+        'tools/wakeword/**',
+      ],
+      enabled: false,
+    },
+    {
       description: 'The CUDA/PyTorch base is ~10 GB and a bump changes the CUDA runtime, the Python version and the torch API at once. Worth doing, never worth batching — keep it out of the grouped base-images PR so it gets reviewed on its own.',
       matchManagers: [
         'dockerfile',
