@@ -1,9 +1,9 @@
 /* ─── Gym touchscreen page (/gym/) ─────────────────────────────────────────
  * The workout page's own pieces (templates/workout.html) laid out for a
  * wall-mounted 1920×1080 landscape touch display, read from about a metre
- * away with a sweaty finger: the log and a context column that each scroll on
- * their own, the exercise picker in a drawer off a left rail, no page scroll,
- * everything sized up. Loaded after index.css, so rules here
+ * away with a sweaty finger: the log under a rest timer, the exercise picker
+ * in a drawer off a left rail, the progress charts in a panel off a right rail
+ * (open or closed as last left), no page scroll, everything sized up. Loaded after index.css, so rules here
  * override the phone/desktop layout only on this page. */
 
 /* Bigger type everywhere: Bootstrap and the app size in rem. */
@@ -27,19 +27,28 @@ main#main { height: 100%; }
 .gym-shell {
   display: grid;
   height: 100%;
-  grid-template-columns: 76px minmax(0, 41fr) minmax(0, 59fr);
+  grid-template-columns: 76px minmax(0, 1fr) 76px;
   grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
-    "top  top top"
-    "rail log context";
+    "top  top  top"
+    "rail main prog";
   gap: 14px;
   padding: 0 14px 14px;
 }
 .gym-col { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 /* No sideways scroll (a row's slide-in briefly overhangs); a little padding
    so the active exercise's outline isn't clipped by the scroll box. */
-.gym-col-log { grid-area: log; overflow-x: hidden; padding: 0 4px; }
-.gym-col-context { grid-area: context; display: flex; flex-direction: column; gap: 14px; }
+/* The charts panel open: it takes the right 59% beside the log. */
+.gym-charts-open .gym-shell {
+  grid-template-columns: 76px minmax(0, 41fr) minmax(0, 59fr) 76px;
+  grid-template-areas:
+    "top  top  top    top"
+    "rail main charts prog";
+}
+.gym-main { grid-area: main; min-height: 0; display: flex; flex-direction: column; gap: 14px; }
+.gym-col-log { flex: 1; overflow-x: hidden; padding: 0 4px; }
+.gym-col-context { grid-area: charts; display: none; flex-direction: column; }
+.gym-charts-open .gym-col-context { display: flex; }
 
 /* ─── Top bar: the shared date bar, plus a clock and page links ─────────── */
 .gym-top {
@@ -106,9 +115,13 @@ main#main { height: 100%; }
   color: var(--bs-emphasis-color);
   box-shadow: var(--panel-shadow);
 }
+.gym-rail-right { grid-area: prog; }
 .gym-rail-closed, .gym-rail-open { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.gym-rail-open, .gym-drawer-open .gym-rail-closed { display: none; }
-.gym-drawer-open .gym-rail-open { display: flex; }
+.gym-rail-open,
+.gym-drawer-open #gymRail .gym-rail-closed,
+.gym-charts-open #gymChartsRail .gym-rail-closed { display: none; }
+.gym-drawer-open #gymRail .gym-rail-open,
+.gym-charts-open #gymChartsRail .gym-rail-open { display: flex; }
 .gym-rail .bi { font-size: 2rem; line-height: 1; }
 .gym-rail span span {
   writing-mode: vertical-rl;
@@ -119,13 +132,13 @@ main#main { height: 100%; }
   text-transform: uppercase;
 }
 .gym-rail:active { background: var(--bs-secondary-bg); }
-.gym-drawer-open .gym-rail { background: var(--pump-fill); border-color: var(--pump-fill); color: #fff; }
+.gym-drawer-open #gymRail,
+.gym-charts-open #gymChartsRail { background: var(--pump-fill); border-color: var(--pump-fill); color: #fff; }
 /* Over the log and context, not the rail: the rail is the close button. */
 .gym-scrim {
   grid-row: 2;
-  grid-column: 2 / -1;
+  grid-column: 2 / -2;
   z-index: 19;
-  margin: 0 -14px -14px 0;
   background: rgba(0, 0, 0, 0.62);
   opacity: 0;
   visibility: hidden;
@@ -135,6 +148,9 @@ main#main { height: 100%; }
 .gym-col-picker {
   grid-row: 2;
   grid-column: 2;
+  max-width: 760px; /* the log is full width when the charts are closed */
+  width: 100%;
+  justify-self: start;
   z-index: 20;
   display: flex;
   flex-direction: column;

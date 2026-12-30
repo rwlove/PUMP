@@ -8,8 +8,9 @@
     1920×1080 landscape touch display (docs/gym-kiosk.md). It renders the
     workout page's own partials (templates/workout.html), so index.js and
     voltra.js drive it unchanged and every logging operation behaves exactly
-    as on the phone. gym.css lays the same pieces out as the log and a
-    context column, with the exercise picker in a drawer off a left rail;
+    as on the phone. gym.css lays the same pieces out as the log, under a rest
+    timer, with the exercise picker in a drawer off a left rail and the
+    progress charts in a panel off a right rail;
     gym.js adds the kiosk extras: on-screen number entry (no soft keyboard on
     a kiosk), a rest timer, the progress-chart deck (gym-charts.js draws it),
     and wake/sleep from /api/wall/stream.
@@ -37,8 +38,21 @@
   {{/* Same reading order as the phone page: the log, then the picker, then
        the context. CSS places them as rail | log | context, with the picker
        as a drawer that slides out over the log. */}}
-  <div class="gym-col gym-col-log">
-    {{ template "workout-log" . }}
+  <div class="gym-main">
+    <section class="gym-panel gym-rest" id="gymRest" aria-label="Rest timer" data-state="idle">
+      <div class="gym-rest-main">
+        <div class="gym-rest-label" id="gymRestLabel">Rest</div>
+        <div class="gym-rest-time" id="gymRestTime" role="timer" aria-live="off">2:00</div>
+      </div>
+      <div class="gym-rest-actions">
+        <button type="button" class="gym-btn" data-rest="-30" aria-label="30 seconds less">−30</button>
+        <button type="button" class="gym-btn" data-rest="+30" aria-label="30 seconds more">+30</button>
+        <button type="button" class="gym-btn gym-btn-primary" id="gymRestToggle">Start</button>
+      </div>
+    </section>
+    <div class="gym-col gym-col-log">
+      {{ template "workout-log" . }}
+    </div>
   </div>
 
   <button type="button" class="gym-rail" id="gymRail" aria-controls="gymDrawer" aria-expanded="false">
@@ -54,19 +68,7 @@
     {{ template "workout-picker" . }}
   </div>
 
-  <aside class="gym-col gym-col-context" aria-label="Rest and progress">
-    <section class="gym-panel gym-rest" id="gymRest" aria-label="Rest timer" data-state="idle">
-      <div class="gym-rest-main">
-        <div class="gym-rest-label" id="gymRestLabel">Rest</div>
-        <div class="gym-rest-time" id="gymRestTime" role="timer" aria-live="off">2:00</div>
-      </div>
-      <div class="gym-rest-actions">
-        <button type="button" class="gym-btn" data-rest="-30" aria-label="30 seconds less">−30</button>
-        <button type="button" class="gym-btn" data-rest="+30" aria-label="30 seconds more">+30</button>
-        <button type="button" class="gym-btn gym-btn-primary" id="gymRestToggle">Start</button>
-      </div>
-    </section>
-
+  <aside class="gym-col gym-col-context" id="gymCharts" aria-label="Progress charts">
     <section class="gym-panel gym-deck" id="gymDeck" aria-label="Progress charts" aria-roledescription="carousel">
       <header class="gym-deck-head">
         <span class="gym-deck-dot" aria-hidden="true"></span>
@@ -79,6 +81,10 @@
       <nav class="gym-deck-dots" id="gymDeckDots" aria-label="Chart pages"></nav>
     </section>
   </aside>
+  <button type="button" class="gym-rail gym-rail-right" id="gymChartsRail" aria-controls="gymCharts" aria-expanded="true">
+    <span class="gym-rail-closed"><i class="bi bi-graph-up" aria-hidden="true"></i><span>Progress</span></span>
+    <span class="gym-rail-open"><i class="bi bi-x-lg" aria-hidden="true"></i><span>Close</span></span>
+  </button>
 </div>
 
 {{/* On-screen number entry: a kiosk has no soft keyboard. gym.js opens it

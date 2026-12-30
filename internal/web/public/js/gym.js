@@ -12,7 +12,8 @@
 //     completing) and beeps at zero;
 //   - the exercise picker in a drawer off a left rail, open by itself on an
 //     empty day and closed again once an exercise is added;
-//   - a deck of progress charts (drawn by gym-charts.js) for the current
+//   - a panel of progress charts (drawn by gym-charts.js), opened and closed
+//     from a right rail and left as it was last left on this screen, for the current
 //     exercise: the current exercise is the one being worked (Voltra, a row
 //     just touched) or else the first with sets still to do, and the deck's
 //     first page follows its moment: before a set, resting, or done;
@@ -632,6 +633,8 @@
 
   function renderDeck(name) {
     if (!deck.root || !window.GymCharts) return;
+    // Closed: nothing to draw; opening redraws (deck.key is cleared).
+    if (!document.body.classList.contains('gym-charts-open')) { deck.key = ''; return; }
     if (!name) { deckMessage('Progress', 'Add an exercise, or tap one in the log, to see its progress here.'); return; }
     var date = viewedDate(), k = name + '|' + date, got = deck.cache[k];
     if (got && got.failed && Date.now() - got.at > 30000) { delete deck.cache[k]; got = null; }
@@ -712,6 +715,23 @@
     deck.view.addEventListener('pointerup', endSwipe);
     deck.view.addEventListener('pointercancel', endSwipe);
   }
+
+  // ─── Charts panel ─────────────────────────────────────────────────────
+  // Open or closed as last left on this screen (open the first time).
+  var chartsRail = $('gymChartsRail');
+  function setCharts(open, remember) {
+    document.body.classList.toggle('gym-charts-open', open);
+    if (chartsRail) chartsRail.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (remember) { try { localStorage.setItem('pumpGymCharts', open ? '1' : '0'); } catch (_) {} }
+    deck.key = '';
+    scheduleRefresh();
+  }
+  var chartsPref = '1';
+  try { chartsPref = localStorage.getItem('pumpGymCharts') || '1'; } catch (_) {}
+  setCharts(chartsPref !== '0', false);
+  if (chartsRail) chartsRail.addEventListener('click', function () {
+    setCharts(!document.body.classList.contains('gym-charts-open'), true);
+  });
 
   // ─── Picker drawer ────────────────────────────────────────────────────
   var drawer = { root: $('gymDrawer'), rail: $('gymRail'), scrim: $('gymScrim'), autoDate: '' };
