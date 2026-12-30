@@ -436,6 +436,82 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .gym-freq i.is-today { outline: 2px solid var(--bs-emphasis-color); outline-offset: -1px; }
 .gym-freq-m, .gym-freq-dl { font-size: 0.68rem; color: var(--bs-secondary-color); white-space: nowrap; overflow: visible; line-height: 14px; }
 
+/* ─── Voice commands (gym-voice.js) ─────────────────────────────────────────
+   A chip in the top bar says whether the mic is listening for the wake word;
+   a banner along the bottom shows what was heard and what was done, with Undo. */
+.gym-voice-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 16px;
+  border: 1px solid var(--bs-border-color);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--bs-secondary-color);
+  font-size: 1rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.gym-voice-chip[hidden] { display: none; }
+.gym-voice-chip i { font-size: 1.25rem; }
+.gym-voice-chip[data-state="ready"] { color: var(--bs-emphasis-color); }
+.gym-voice-chip[data-state="ready"] i { color: var(--pump-ok-ink); }
+.gym-voice-chip[data-state="listening"],
+.gym-voice-chip[data-state="working"] { background: var(--pump-fill); border-color: var(--pump-fill); color: #fff; }
+.gym-voice-chip[data-state="error"],
+.gym-voice-chip[data-state="blocked"] { color: var(--pump-danger-ink); border-color: currentColor; }
+.gym-voice-chip:active { transform: translateY(1px); }
+
+.gym-voice {
+  position: fixed;
+  z-index: 1080; /* over the drawers and charts, under the keypad */
+  bottom: 24px; /* clear of the rest timer, which a logged set just started */
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(820px, calc(100vw - 200px));
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px 22px;
+  background: var(--bs-body-bg);
+  border: 2px solid var(--bs-border-color);
+  border-radius: var(--r-card);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+}
+.gym-voice[hidden] { display: none; }
+.gym-voice-body { flex: 1; min-width: 0; }
+.gym-voice-heard { font-size: 1.15rem; color: var(--bs-secondary-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gym-voice-heard:empty { display: none; }
+.gym-voice-text { font-size: 1.9rem; font-weight: 800; line-height: 1.2; color: var(--bs-emphasis-color); font-variant-numeric: tabular-nums; }
+.gym-voice-choices { display: flex; flex-wrap: wrap; gap: 10px; }
+.gym-voice-choices:not(:empty) { margin-top: 12px; }
+.gym-voice-choice { min-height: 64px; font-size: 1.2rem; }
+.gym-voice-undo { min-height: 64px; min-width: 120px; font-size: 1.2rem; flex-shrink: 0; }
+.gym-voice-undo[hidden] { display: none; }
+.gym-voice[data-state="listening"] { border-color: var(--pump-fill); }
+.gym-voice[data-state="listening"] .gym-voice-text::before {
+  content: "";
+  display: inline-block;
+  width: 0.55em;
+  height: 0.55em;
+  margin-right: 0.45em;
+  border-radius: 50%;
+  background: var(--pump-fill);
+  vertical-align: 0.08em;
+}
+.gym-voice[data-state="done"] { border-color: var(--pump-ok-fill); }
+.gym-voice[data-state="fail"],
+.gym-voice[data-state="unknown"] { border-color: var(--pump-danger-ink); }
+.gym-voice[data-state="unknown"] .gym-voice-text,
+.gym-voice[data-state="fail"] .gym-voice-text { color: var(--pump-danger-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .gym-voice:not([hidden]) { animation: gym-voice-in 0.22s var(--ease-tactile); }
+  .gym-voice[data-state="listening"] .gym-voice-text::before { animation: gym-voice-pulse 1s ease-in-out infinite; }
+}
+@keyframes gym-voice-in { from { opacity: 0; transform: translate(-50%, 10px); } }
+@keyframes gym-voice-pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
+
 /* ─── Keypad ─────────────────────────────────────────────────────────────── */
 .gym-keypad {
   position: fixed;

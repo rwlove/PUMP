@@ -8,6 +8,7 @@ import (
 
 var (
 	reClock    = regexp.MustCompile(`\b(\d{1,2}):([0-5]\d)\b`)
+	reSetDot   = regexp.MustCompile(`\bset (\d{1,2})[.,](\d+)\b`) // whisper's "Set 2.10 reps"
 	reDecimal  = regexp.MustCompile(`(\d)\.(\d)`)
 	reDigitLtr = regexp.MustCompile(`(\d)([a-z])`)
 	reLtrDigit = regexp.MustCompile(`([a-z])(\d)`)
@@ -42,6 +43,7 @@ func normalize(text string) string {
 		ss, _ := strconv.Atoi(p[2])
 		return strconv.Itoa(mm*60+ss) + " seconds"
 	})
+	s = reSetDot.ReplaceAllString(s, "set $1 $2")
 	s = reDecimal.ReplaceAllString(s, "$1\x00$2") // keep "12.5" through the punctuation pass
 	s = reNonWord.ReplaceAllString(s, " ")
 	s = strings.ReplaceAll(s, "\x00", ".")

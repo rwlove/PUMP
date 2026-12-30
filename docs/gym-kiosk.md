@@ -34,6 +34,7 @@ kiosk extras:
 | Progress charts | `gym-charts.js` draws them from `GET /api/gym/context` (full history) plus the day's rows as they are typed. The first page is the current exercise's **moment**: *resting* while the rest timer runs; *before a set* while planned sets are still unlogged; otherwise *done*. Before: this set vs last time, rep maxes with today's sets as dots, rep records to beat, est. 1RM over 90 days. Resting (also while the timer shows **Go**): the next set in large type, with that set last time, over today's est. 1RM against the record. Done: today vs last vs best, change since last session, set by set, 26-week frequency. Then **Strength**, **Sets & volume** and **Records** pages, by swipe or the buttons under the deck. Rows not logged yet, or a planned exercise's prescription before it's in the log, are drawn as an outlined **plan**. They never count as today's lift, so they stay out of trends, bests and records. An exercise with no weighted sets gets reps-based charts only; one with no earlier session gets a single first-time page. On a day the plan was met, a drop against last time shows grey, not red, and the caption says "plan met". Lines are straight between sessions, and the small trend lines span at least 30% of their top value, so small changes look small. The caption names the exercise and where you are in it (e.g. "Before set 2 of 3"). |
 | Session complete | Once every planned exercise has its planned sets logged, with no unlogged rows left (or the day is marked complete), the panel shows the session: each exercise's sets and top set, est. 1RM against last time, **Record** and **Plan met** marks, and buttons for the session RPE (6–10, in halves). A tap saves it through the same `/feedback/` form as the phone's *Rate session*. The panel opens for this once, even if it was closed. A tap on a row shows that exercise's charts for two minutes. |
 | Tap targeting | A tap on a row (moving less than 10 px), or moving into one of its number fields, makes its exercise current. A drag to scroll the log doesn't. |
+| Voice commands | "pump, 135 for 8". See [Voice commands](#voice-commands) below. |
 | Standby | `POST /api/wall/sleep` blacks the page out; `POST /api/wall/wake` or a tap brings it back, switching to today if the day has changed. The same stream's `build_changed` event reloads the page when a new image is deployed, but not mid-task: it waits (checking every 5 s) until no rest is running, no number is being entered and no row is unsaved. |
 
 ### Exercise context API
@@ -57,6 +58,69 @@ pending (unconfirmed camera) sets.
 The name is matched exactly, so stray whitespace in a catalog name must be
 sent as stored. Read-only, and not gated: like the rest of `/api/`, it sits
 behind the gateway's auth.
+
+## Voice commands
+
+Say the wake word, **"pump"**, then a command. The page (`gym-voice.js`) streams
+the kiosk mic to PUMP over a WebSocket (`GET /api/voice`, 16 kHz mono PCM from
+an AudioWorklet) **only while the screen is awake**. A standby closes the mic,
+and so does tapping the mic chip in the top bar, which mutes voice for the
+visit. PUMP runs the audio through three in-cluster Wyoming services:
+
+1. **openWakeWord** (a sidecar in the pump pod, with the custom `pump` model) listens for the wake word;
+2. after a wake, PUMP keeps 0.3 s of pre-roll and captures until 0.7 s of silence or 6 s, then **faster-whisper** transcribes the clip (the same service as note dictation);
+3. `voice.Parse` turns the text into a command, and the page carries it out.
+
+Audio never leaves the network and is never stored. Transcripts are logged
+only at debug level.
+
+The page carries out each command through the controls a tap uses: the row's
+✓ and ✕, **Add set**, the picker, the Voltra's **LOAD** and the rest timer. So
+saving, the Voltra's guards, live sync and index.js's own undo all apply
+unchanged; the server never writes a set for voice. Each command shows in a
+banner along the bottom with **Undo** (or by voice, "undo"), and gets a short
+spoken reply from **Kokoro** (`GET /api/voice/say`). A transcript that isn't a
+command shows "Didn't catch that" and changes nothing.
+
+| Say | Does |
+|---|---|
+| "135 for 8", "135 x 8", "8 reps at 135", "one thirty five for eight" | logs the current exercise's next set with those numbers (✓); adds a set when none is waiting |
+| "log it", "done", "same again" | logs the next set as it stands |
+| "8", "140" | logs the next set, the number going to reps or weight, whichever it's nearer |
+| "set two ten reps", "change set 3 to 140", "change the last set to 8 reps" | edits that set of the current exercise |
+| "add a set", "one more" | adds a set (as **Add set**) |
+| "delete the last set" | deletes the last logged set (index.js's undo applies) |
+| "add hammer curls", "switch to face pulls" | adds the exercise from the catalog. An unclear match offers up to three to tap |
+| "rest", "rest 90", "rest two minutes", "rest 1:30" | starts the rest timer (the length is remembered for the exercise) |
+| "add 30", "minus 15", "skip rest" | adjusts or stops the rest |
+| "load 40", "load" / "unload" | loads the Voltra at that weight, or the set's own (whole pounds; Voltra exercises only), or releases it |
+| "undo", "cancel" | reverses the last voice command, or dismisses |
+
+The current exercise is the one the charts are about (see *Current exercise*
+above). A bare exercise name ("hammer curls") also adds it when the match is
+clear. Whisper's usual slips are folded in: "at" for "add", "135 4 8",
+"Set 2.10 reps".
+
+**Server settings** (README table): `WYOMING_WAKE_ADDR` (the sidecar,
+`127.0.0.1:10400`), `VOICE_WAKE_WORD` (`pump`), `WHISPER_WYOMING_ADDR`,
+`WYOMING_TTS_ADDR` and `WYOMING_TTS_VOICE` (`af_sky`). Without a wake or whisper
+address the mic chip never shows. Without TTS, replies are on screen only.
+
+**Kiosk.** A USB far-field conference/boundary mic. The monitor has speakers
+but no mic that works at room distance. Grant the mic without a prompt
+through a Chromium managed policy, not `--use-fake-ui-for-media-stream`:
+
+```
+# /etc/chromium/policies/managed/pump.json
+{ "AudioCaptureAllowedUrls": ["https://pump.example.com"] }
+```
+
+**Tuning.** "pump" is one syllable, which wake-word engines find hard. Expect
+some false wakes on "bump", "pumped" or music. A false wake costs nothing
+unless the next 6 s also parse as a command, and every command can be undone.
+Tune the sidecar's `--threshold` from real use: compare `voice: wake` against
+`voice: command` lines in the pod log. If false wakes stay high, retrain with
+real-room negatives (`tools/wakeword/`).
 
 ## Kiosk PC
 
@@ -156,7 +220,10 @@ in order of preference:
 
 The screen needs the cluster, the auth proxy and the gateway, the same as a
 phone. Switching the panel also needs Home Assistant, the MQTT broker, and
-whatever sets `input_boolean.gym`. If PUMP is down, the page shows the
+whatever sets `input_boolean.gym`. Voice commands also need the wake-word
+sidecar, whisper (on the shared P40) and Kokoro. Voice is best-effort: with
+any of them down, the mic chip says "Voice unavailable" and taps work as
+always. If PUMP is down, the page shows the
 browser's error until it's back; `keepOpen` reconnects its live streams when it
 is.
 
@@ -171,5 +238,12 @@ is.
 - **Exercise context API:** checked against the Stats page's own functions on
   the same production copy. Records, trend, muscle sets and recovery agree for
   every trained exercise. The progress charts use it.
+- **Voice commands:** verified end to end in headless Chrome with a WAV file
+  as the mic, against local openWakeWord (a stock wake word, until the `pump`
+  model is trained), faster-whisper and Piper. The flow covered was wake,
+  transcript, then a row added. Every command path was checked on a copy of
+  the production database: logging, edit and undo, rest, delete and undo,
+  "Did you mean…", and the refusals. Standby and mute close the mic. Not yet
+  tried with the `pump` model or a real mic in the room.
 - **Kiosk PC and panel power:** not yet set up. The hardware isn't chosen, and
   the DPMS behaviour of this monitor hasn't been checked.

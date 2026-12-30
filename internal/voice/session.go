@@ -19,9 +19,10 @@ const bytesPerMS = 32
 const (
 	preRollMS   = 300
 	endSilentMS = 700
-	captureCap  = 6 * time.Second
 	wakeRetry   = 5 * time.Second
 )
+
+var captureCap = 6 * time.Second // a var so tests can shorten it
 
 // Config wires a Session to its services.
 type Config struct {
@@ -66,10 +67,20 @@ func Run(ctx context.Context, cfg Config, frames <-chan []byte, emit func(Event)
 		capStart  time.Time
 		spoke     bool
 		silentMS  int
-		floor     = 300.0 // running noise-floor RMS estimate
+		floor     = 300.0 // running noise-floor RMS estimate (speech is 3× it)
 		sttDone   = make(chan sttResult, 1)
 	)
 	var detections <-chan struct{}
+	var capTimer <-chan time.Time // the capture cap, even if frames stop coming
+	transcribe := func() {
+		capturing, busy, capTimer = false, true, nil
+		pcm := buf
+		go func() {
+			t0 := time.Now()
+			text, err := cfg.Transcribe(pcm)
+			sttDone <- sttResult{strings.TrimSpace(text), err, time.Since(t0)}
+		}()
+	}
 	closeWake := func() {
 		if wk != nil {
 			wk.close()
@@ -115,7 +126,13 @@ func Run(ctx context.Context, cfg Config, frames <-chan []byte, emit func(Event)
 			capturing, spoke, silentMS = true, false, 0
 			buf = append(make([]byte, 0, int(captureCap/time.Millisecond)*bytesPerMS), preRoll...)
 			capStart = time.Now()
+			capTimer = time.After(captureCap)
 			emit(Event{Type: "listening"})
+
+		case <-capTimer:
+			if capturing {
+				transcribe()
+			}
 
 		case r := <-sttDone:
 			busy = false
@@ -159,17 +176,17 @@ func Run(ctx context.Context, cfg Config, frames <-chan []byte, emit func(Event)
 				}
 				if (spoke && silentMS >= endSilentMS) || time.Since(capStart) >= captureCap ||
 					len(buf) >= int(captureCap/time.Millisecond)*bytesPerMS {
-					capturing, busy = false, true
-					pcm := buf
-					go func() {
-						t0 := time.Now()
-						text, err := cfg.Transcribe(pcm)
-						sttDone <- sttResult{strings.TrimSpace(text), err, time.Since(t0)}
-					}()
+					transcribe()
 				}
 				continue
 			}
-			floor = 0.95*floor + 0.05*level
+			// The floor follows quiet quickly and loud slowly, so the wake
+			// phrase itself doesn't raise it above the command that follows.
+			if level < floor {
+				floor = 0.7*floor + 0.3*level
+			} else {
+				floor = 0.995*floor + 0.005*level
+			}
 			preRoll = appendRing(preRoll, fr, preRollMS*bytesPerMS)
 			openWake()
 			if wk != nil {
